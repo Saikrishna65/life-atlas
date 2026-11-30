@@ -49,6 +49,52 @@ import { systemAction } from "@/lib/r2/native";
 import ViewerVideo from "./ViewerVideo";
 import "@/components/media/journal-viewer.css";
 import "./photo-viewer.css";
+
+function ViewerPhoto({
+  media,
+  active,
+  transform,
+}: {
+  media: DetailMedia;
+  active: boolean;
+  transform?: string;
+}) {
+  const [status, setStatus] = useState<"loading" | "loaded" | "failed">("loading");
+  const showPreview = active && status !== "loaded" && !!media.poster;
+  return (
+    <>
+      {showPreview && (
+        <div
+          className="pv-live-poster"
+          aria-hidden="true"
+          style={{
+            backgroundImage: `url(${JSON.stringify(media.poster)})`,
+            transform,
+          }}
+        />
+      )}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={media.url}
+        alt={active ? media.caption || "Photo" : ""}
+        draggable={false}
+        decoding="async"
+        onLoad={() => setStatus("loaded")}
+        onError={() => setStatus("failed")}
+        style={{
+          transform,
+          visibility: status === "failed" ? "hidden" : undefined,
+        }}
+      />
+      {active && status !== "loaded" && (
+        <p className="pv-decoding-state" role="status">
+          {status === "failed" ? "Full photo unavailable." : "Opening photo…"}
+        </p>
+      )}
+    </>
+  );
+}
+
 function WebPhotoViewer({
   items,
   selected,
@@ -824,23 +870,27 @@ function WebPhotoViewer({
                   show={chrome && !info && vertical <= 8 && !closing}
                   onActivity={activity}
                 />
-              ) : media.kind === "video" && !media.poster ? (
+              ) : media.kind === "photo" ? (
+                <ViewerPhoto
+                  key={media.url}
+                  media={media}
+                  active={offset === 0}
+                  transform={
+                    offset === 0
+                      ? `translate(${transform.x}px,${transform.y}px) scale(${transform.scale})`
+                      : undefined
+                  }
+                />
+              ) : !media.poster ? (
                 <div className="pv-neighbor-video">Video</div>
               ) : (
                 /* eslint-disable-next-line @next/next/no-img-element */
                 <img
                   key={media.id}
-                  src={media.kind === "photo" ? media.url : media.poster}
-                  alt={offset === 0 ? media.caption || "Photo" : ""}
+                  src={media.poster}
+                  alt=""
                   draggable={false}
                   decoding="async"
-                  style={
-                    offset === 0
-                      ? {
-                          transform: `translate(${transform.x}px,${transform.y}px) scale(${transform.scale})`,
-                        }
-                      : undefined
-                  }
                 />
               )}
             </div>

@@ -44,7 +44,7 @@ export function loadYouTubeApi(): Promise<YouTubeApi> {
 export function embedUrl(id: string, origin: string, autoplay: boolean, start = 0): string {
   if (!/^[A-Za-z0-9_-]{11}$/.test(id)) throw Error("Invalid video");
   const url = new URL(`https://www.youtube-nocookie.com/embed/${id}`);
-  url.search = new URLSearchParams({ enablejsapi: "1", origin, autoplay: autoplay ? "1" : "0", playsinline: "1", rel: "0", start: String(Math.max(0, Math.floor(Number.isFinite(start) ? start : 0))) }).toString();
+  url.search = new URLSearchParams({ controls: "1", fs: "1", enablejsapi: "1", origin, autoplay: autoplay ? "1" : "0", playsinline: "1", rel: "0", start: String(Math.max(0, Math.floor(Number.isFinite(start) ? start : 0))) }).toString();
   return url.href;
 }
 export function playerFailure(code: number): string {

@@ -52,27 +52,143 @@ const fixture=`window.media=${JSON.stringify(media)};window.media[94].album='Arc
 };`;
 const entry=`import {localPerformance} from './src/lib/performance/metrics';window.performanceProbe=localPerformance;import {thumbnail,cachedThumbnail} from './src/components/gallery/GalleryThumbnail';window.previewProbe={thumbnail,cachedThumbnail};import React from 'react';import {createRoot} from 'react-dom/client';import Gallery from './src/components/gallery/PhotoGallery';import {savePastTrip} from './src/lib/studio/store';import {addTripPlace} from './src/lib/studio/trip-places';import {getAllTrips} from './src/lib/vault/storage';async function start(){if(!(await getAllTrips()).length){const a=await savePastTrip({title:'The Himalayan journal',destination:'Uttarakhand',startDate:'',endDate:'',mapLocation:{latitude:30,longitude:79}});await addTripPlace(a.id,'The lake');}window.trips=getAllTrips;createRoot(document.getElementById('root')).render(<Gallery/>);}start();`;
 const bundle=await build({stdin:{contents:entry,resolveDir:process.cwd(),loader:'tsx'},write:false,bundle:true,format:'iife',jsx:'automatic',loader:{'.css':'empty'},define:{'process.env':'{"NODE_ENV":"production"}'},plugins:[{name:'gallery-fixture',setup(b){b.onResolve({filter:/.*/},args=>{const name=args.path==='@/lib/r2/native'||(args.path==='../r2/native'&&args.importer.includes('/lib/gallery/'))?'native':args.path.includes('tripWidgetSync')?'widget':args.path;return mocks[name]?{path:name,namespace:'fixture'}:undefined;});b.onLoad({filter:/.*/,namespace:'fixture'},a=>({contents:mocks[a.path],loader:'tsx',resolveDir:process.cwd()}));}}]});
-const css=(await Promise.all(['src/components/trip-vault/trip-vault.css','src/components/studio/creator-studio.css','src/components/gallery/gallery.css','src/components/gallery/photos.css','src/components/gallery/gallery-workspace.css','src/components/gallery/gallery-intelligence.css','src/components/gallery/smart-collections.css','src/components/gallery/gallery-wizard.css','src/components/gallery/photo-viewer.css','src/components/gallery/gallery-extraction.css','src/components/media/journal-viewer.css'].map(p=>readFile(p,'utf8')))).join('\n');
+const css=(await Promise.all(['src/components/layout/scroll-controls.css','src/components/trip-vault/trip-vault.css','src/components/studio/creator-studio.css','src/components/gallery/gallery.css','src/components/gallery/photos.css','src/components/gallery/gallery-workspace.css','src/components/gallery/gallery-intelligence.css','src/components/gallery/smart-collections.css','src/components/gallery/gallery-wizard.css','src/components/gallery/photo-viewer.css','src/components/gallery/gallery-extraction.css','src/components/media/journal-viewer.css'].map(p=>readFile(p,'utf8')))).join('\n');
 let releaseOriginals;const originalGate=new Promise(resolve=>{releaseOriginals=resolve});let publicMedia=[];const server=createServer(async(req,res)=>{const path=new URL(req.url,'http://local').pathname;if(path==='/release-originals'){releaseOriginals();res.end('ok');return;}if(path==='/film.mp4'){res.setHeader('content-type','video/mp4');res.setHeader('accept-ranges','bytes');if(req.headers.range){const [,a,b]=req.headers.range.match(/bytes=(\d+)-(\d*)/)||[];const start=Number(a||0),end=Math.min(Number(b||film.length-1),film.length-1);res.writeHead(206,{'content-range':`bytes ${start}-${end}/${film.length}`,'content-length':end-start+1});res.end(film.subarray(start,end+1));}else res.end(film);return;}if(path.startsWith('/full/')||path.startsWith('/thumb/')||path.startsWith('/galleries/')){if(process.env.GALLERY_SLOW_ORIGINAL==='1'&&path.startsWith('/full/'))await originalGate;res.setHeader('content-type','image/webp');res.end(photo);return;}if(path.startsWith('/api/vault/export')){res.setHeader('content-type','application/json');if(req.method==='POST'){let body='';for await(const part of req)body+=part;publicMedia=JSON.parse(body).publicMedia||publicMedia;res.end(JSON.stringify({success:true,slug:'himalayan-journal',publicUrl:'/trips/himalayan-journal'}));}else res.end(JSON.stringify({media:publicMedia}));return;}res.setHeader('content-type','text/html');res.end(`<html><meta name="viewport" content="width=device-width,initial-scale=1"><style>:root{--font-sans:Arial}body{margin:0;font-family:Arial;background:#e8ede4}*{box-sizing:border-box}.sr-only{position:absolute;clip:rect(0,0,0,0)}${css}</style><div id="root"></div><script>${fixture}</script><script>${bundle.outputFiles[0].text.replaceAll('</script','<\\/script')}</script></html>`);});
 await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin=`http://127.0.0.1:${server.address().port}`;let browser;
 try{
- browser=await chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});await mkdir('work/qa-gallery-v3',{recursive:true});
+ browser=await chromium.launch({executablePath:process.env.GALLERY_CHROMIUM||'/usr/bin/chromium',args:['--no-sandbox']});await mkdir('work/qa-gallery-v3',{recursive:true});
  const context=await browser.newContext({viewport:process.env.GALLERY_GRID_MOBILE==='1'?{width:390,height:844}:{width:1440,height:1000},hasTouch:true,reducedMotion:process.env.GALLERY_MOTION==='normal'?'no-preference':'reduce'}),page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
  if(process.env.GALLERY_NO_THUMB==='1')await page.route('**/thumb/**',route=>route.abort());await page.goto(origin);await page.locator('.pg-tile').nth(39).waitFor();
+ async function showGalleryControls() {
+   if (await page.evaluate(() => document.body.hasAttribute('data-scroll-controls-hidden'))) {
+     await page.evaluate(() => scrollBy(0, -8));
+     await page.waitForFunction(() => !document.body.hasAttribute('data-scroll-controls-hidden'));
+   }
+ }
  assert.equal(await page.getByRole('navigation',{name:'Gallery views'}).getByRole('button').count(),3);assert.equal(await page.locator('.pg-top,.pg-toolbar,.pg-page-heading,.pg-album-strip,.pg-quick-filters').count(),0,'Old dashboard is removed, not recolored');
  assert.ok((await page.locator('.pg-grid').boundingBox()).y<250,'Photos start near the top');
  await page.getByRole('button',{name:'Choose more photos',exact:true}).click();await page.waitForFunction(()=>window.permission==='full');await page.locator('.pg-tile').nth(39).waitFor();
 
 
- if(process.env.GALLERY_RESPONSIVENESS_ONLY==='1'){
+ const selectionBar = page.getByRole('complementary', {name:'Selected media actions'});
+ const moreSelection = page.getByRole('dialog', {name:'More selection actions'});
+ async function openSelectionAction(name) {
+   await selectionBar.getByRole('button', {name:'More',exact:true}).click();
+   await moreSelection.getByRole('button', {name,exact:true}).click();
+ }
+
+ if(process.env.GALLERY_BACKUP_ONLY==='1'){
+   await page.getByRole('button',{name:'Open Frame 001.jpg',exact:true}).tap();
+   await page.getByRole('button',{name:'Photo details',exact:true}).tap();
+   const panel = page.getByRole('region',{name:'Private cloud backup'});
+   await panel.getByText('Not checked yet').waitFor();
+   assert.equal(await page.evaluate(()=>window.calls.private.length),0);
+   await panel.getByRole('button',{name:'Check cloud'}).tap();
+   await panel.getByText('No matching private backup found').waitFor();
+   await panel.getByText('Public cloud copy verified.').waitFor();
+   assert.equal(await page.evaluate(()=>window.calls.private.length),0);
+   await page.evaluate(()=>{
+     const native=window.galleryNative;
+     native.getTransferProgress=async()=>({transfers:structuredClone(window.jobs)});
+     native.checkDeviceCloud=async({ids})=>({items:ids.map(id=>({id,copies:{private:{state:window.testCopy,checkedAt:Date.now()}}}))});
+     window.testCopy='unavailable';
+     native.queueGalleryUploads=async input=>{
+       window.calls.private.push(input);
+       const job={id:'private-job',galleryId:window.media[0].id,sourceStamp:window.media[0].size+':'+window.media[0].modifiedAt,
+         revision:'fixture',status:'queued',direction:'upload',slot:'private',createdAt:Date.now()};
+       window.jobs.push(job);
+       return {transferIds:{[input.selectionIds[0]]:job.id}};
+     };
+   });
+   await panel.getByRole('button',{name:'Back up privately'}).tap();
+   await panel.getByText('Couldn’t verify the private copy').waitFor();
+   assert.equal(await page.evaluate(()=>window.calls.private.length),0);
+   await page.evaluate(()=>window.testCopy='verified');
+   await panel.getByRole('button',{name:'Back up privately'}).tap();
+   await panel.getByText('Backed up to your private cloud').waitFor();
+   assert.equal(await page.evaluate(()=>window.calls.private.length),0);
+   assert.equal(await panel.getByRole('button',{name:'Back up privately'}).count(),0);
+   await page.evaluate(()=>window.testCopy='missing');
+   await panel.getByRole('button',{name:'Check cloud'}).tap();
+   await panel.getByText('The previous private copy is missing').waitFor();
+   await panel.getByRole('button',{name:'Back up privately'}).tap();
+   await panel.getByText('Backup queued').waitFor();
+   assert.deepEqual(await page.evaluate(()=>window.calls.private.map(x=>x.slot)),['private']);
+   assert.equal(await page.evaluate(()=>window.calls.public.length),0);
+   await page.evaluate(()=>Object.assign(window.jobs[0],{status:'complete',verified:true,updatedAt:Date.now()}));
+   await panel.getByText('Backed up to your private cloud').waitFor();
+   await panel.getByRole('button',{name:'Check cloud'}).tap();
+   await panel.getByText('The previous private copy is missing').waitFor();
+   assert.deepEqual(errors,[]);
+   console.log('PASS: per-photo cloud checks, public-only copy, unavailable or verified copy skips upload, missing copy queues one private original, completion and missing recheck.');
+ }else if(process.env.GALLERY_SELECTION_ONLY==='1'){
+   await page.getByRole('button', {name:'Select',exact:true}).tap();
+   await page.getByRole('button', {name:'Select Frame 001.jpg',exact:true}).tap();
+   await page.getByRole('button', {name:'Select Frame 002.jpg',exact:true}).tap();
+   assert.deepEqual(await selectionBar.getByRole('button').allTextContents().then(labels=>labels.map(label=>label.trim())),
+     ['Share','Add to album','Trash','More']);
+   await page.getByRole('heading',{name:'2 selected'}).waitFor();
+   for(const width of [320,390,844]){
+     await page.setViewportSize({width,height:600});
+     const bounds=await selectionBar.getByRole('button').evaluateAll(buttons=>buttons.map(button=>button.getBoundingClientRect().toJSON()));
+     assert.ok(bounds.every(b=>b.height>=48 && b.width>=48 && b.x>=0 && b.right<=width && b.y===bounds[0].y));
+   }
+   await selectionBar.getByRole('button',{name:'Share',exact:true}).tap();
+   await page.waitForFunction(()=>window.calls.shared?.length===2);
+   await selectionBar.getByRole('button',{name:'More',exact:true}).tap();
+   assert.equal(await moreSelection.getByRole('button',{name:'Details',exact:true}).count(),0);
+   await page.evaluate(()=>window.dispatchEvent(new Event('atlas:back',{cancelable:true})));
+   await moreSelection.waitFor({state:'detached'});
+   await page.getByRole('heading',{name:'2 selected'}).waitFor();
+   await openSelectionAction('Check cloud');
+   await page.waitForFunction(()=>window.calls.checks.at(-1)?.length===2);
+   page.once('dialog', dialog=>dialog.dismiss());
+   await selectionBar.getByRole('button',{name:'Trash',exact:true}).tap();
+   assert.equal(await page.evaluate(()=>window.calls.trash),undefined);
+   await page.getByRole('button',{name:'Done',exact:true}).tap();
+   await selectionBar.waitFor({state:'detached'});
+   await page.getByRole('navigation',{name:'Gallery views'}).waitFor();
+   assert.deepEqual(errors,[]);
+   console.log('PASS: four primary actions, touch target sizes, Share, cloud check, cancelled Trash and Android Back.');
+ }else if(process.env.GALLERY_TAP_ONLY==='1'){
+ const first = page.locator('.pg-tile').first();
+ for (const corner of ['top-left', 'bottom-right', 'center']) {
+   const box = await first.boundingBox();
+   const x = corner === 'top-left' ? 12 : corner === 'bottom-right' ? box.width - 12 : box.width / 2;
+   const y = corner === 'top-left' ? 12 : corner === 'bottom-right' ? box.height - 12 : box.height / 2;
+   await page.touchscreen.tap(box.x + x, box.y + y);
+   await page.getByRole('dialog', {name:'Photo viewer'}).waitFor({timeout:3500});
+   await page.keyboard.press('Escape');
+   await page.getByRole('dialog', {name:'Photo viewer'}).waitFor({state:'detached'});
+ }
+ assert.equal(await first.locator('button').count(), 1);
+ assert.equal(await first.innerText(), '');
+ await page.evaluate(() => scrollTo(0, 260));
+ await page.waitForFunction(() => document.querySelector('.gw-header').getBoundingClientRect().bottom <= 1);
+ assert.ok(await page.locator('.gw-navigation').evaluate(el => el.getBoundingClientRect().top >= innerHeight));
+ await page.evaluate(() => scrollBy(0, -7));
+ await page.waitForFunction(() => document.querySelector('.gw-header').getBoundingClientRect().top === 0);
+ assert.ok(await page.locator('.gw-navigation').evaluate(el => el.getBoundingClientRect().bottom <= innerHeight));
+ await page.evaluate(() => scrollTo(0, 0));
+ const box = await first.boundingBox();
+ const session = await context.newCDPSession(page);
+ await session.send('Input.dispatchTouchEvent', {type:'touchStart',touchPoints:[{x:box.x+20,y:box.y+20}]});
+ await page.waitForFunction(() => document.querySelector('.pg-open')?.getAttribute('aria-pressed') === 'true');
+ await session.send('Input.dispatchTouchEvent', {type:'touchEnd',touchPoints:[]});
+ await session.detach();
+ assert.equal(await page.getByRole('dialog').count(), 0);
+ await page.getByRole('button',{name:'Done',exact:true}).tap();
+ await page.screenshot({path:'work/qa-gallery-v3/daily-gallery.png'});
+ console.log('PASS: a single touch opens the photo at both corners and the center.');
+ }else if(process.env.GALLERY_RESPONSIVENESS_ONLY==='1'){
  await page.evaluate(()=>{window.media=Array.from({length:2000},(_,i)=>({...window.media[i%95],id:'image:external:'+(i+1),name:'Library '+i+'.jpg',kind:'photo',mimeType:'image/jpeg',modifiedAt:2000+i,uri:'/full/'+i+'.webp'}));});
- await page.getByRole('button',{name:'Search photos',exact:true}).click();await page.getByRole('button',{name:'View options',exact:true}).click();await page.getByRole('button',{name:'Refresh gallery',exact:true}).click();await page.getByRole('button',{name:'Show photos',exact:true}).click();
- for(let i=0;i<8;i++){const before=Number((await page.locator('.pg-count').innerText()).match(/(\d+) loaded/)[1]);if(before>=240)break;await page.locator('.pg-more').scrollIntoViewIfNeeded();await page.waitForFunction(previous=>Number(document.querySelector('.pg-count')?.textContent.match(/(\d+) loaded/)?.[1]||0)>previous,before);}
+ await showGalleryControls();await page.getByRole('button',{name:'Search photos',exact:true}).click();await page.getByRole('button',{name:'View options',exact:true}).click();await page.getByRole('button',{name:'Refresh gallery',exact:true}).click();await page.getByRole('button',{name:'Show photos',exact:true}).click();
+ for(let i=0;i<8;i++){const before=Number(await page.locator('.pg-grid').getAttribute('data-loaded'));if(before>=240)break;await page.locator('.pg-more').scrollIntoViewIfNeeded();await page.waitForFunction(previous=>Number(document.querySelector('.pg-grid')?.dataset.loaded||0)>previous,before);}
  await page.evaluate(()=>scrollTo(0,0));await page.waitForTimeout(250);
  const counts=await page.evaluate(()=>window.performanceProbe.snapshot().gauges);
  assert.ok(counts['gallery-loaded']>=240);assert.ok(counts['gallery-mounted']<100);
- for(const fraction of [.4,.8,.2,0]){await page.evaluate(value=>scrollTo(0,document.body.scrollHeight*value),fraction);await page.waitForTimeout(250);assert.ok(await page.locator('.pg-tile').count()<100);await page.waitForFunction(()=>document.querySelectorAll('.pg-thumbnail img').length>0,{},{timeout:5000}).catch(async error=>{console.log('WINDOW',fraction,await page.evaluate(()=>({top:scrollY,height:innerHeight,body:document.body.scrollHeight,grid:document.querySelector('.pg-grid')?.getBoundingClientRect().toJSON(),tiles:document.querySelectorAll('.pg-tile').length,count:document.querySelector('.pg-count')?.textContent,metrics:window.performanceProbe.snapshot()})));throw error;});}
- await page.getByRole('button',{name:'Gallery settings',exact:true}).click();const settings=page.getByRole('dialog',{name:'Gallery settings'});await settings.locator('summary').filter({hasText:'App responsiveness'}).click();await settings.getByText(/photo tiles mounted/).waitFor();await settings.getByText('Finding visible photos',{exact:true}).waitFor();
+ for(const fraction of [.4,.8,.2,0]){await page.evaluate(value=>scrollTo(0,document.body.scrollHeight*value),fraction);await page.waitForTimeout(250);assert.ok(await page.locator('.pg-tile').count()<100);await page.waitForFunction(()=>document.querySelectorAll('.pg-thumbnail img').length>0,{},{timeout:5000}).catch(async error=>{console.log('WINDOW',fraction,await page.evaluate(()=>({top:scrollY,height:innerHeight,body:document.body.scrollHeight,grid:document.querySelector('.pg-grid')?.getBoundingClientRect().toJSON(),tiles:document.querySelectorAll('.pg-tile').length,count:document.querySelector('.pg-grid')?.dataset.loaded,metrics:window.performanceProbe.snapshot()})));throw error;});}
+ await showGalleryControls();await page.getByRole('button',{name:'Gallery settings',exact:true}).click();const settings=page.getByRole('dialog',{name:'Gallery settings'});await settings.locator('summary').filter({hasText:'App responsiveness'}).click();await settings.getByText(/photo tiles mounted/).waitFor();await settings.getByText('Finding visible photos',{exact:true}).waitFor();
  await page.setViewportSize({width:390,height:844});await page.waitForFunction(()=>document.documentElement.scrollWidth<=innerWidth);
  await settings.getByRole('button',{name:'Clear timings',exact:true}).click();await settings.getByText('Timings appear as you open photos, navigate and search.').waitFor();
  await settings.getByRole('button',{name:'Measure responsiveness',exact:true}).click();await settings.getByRole('button',{name:'Measuring for 10 seconds…',exact:true}).waitFor();await settings.getByRole('button',{name:'Close dialog',exact:true}).click();await page.waitForTimeout(150);
@@ -102,41 +218,75 @@ try{
    if(cachedThumbnail('image:external:900002'))throw Error('Old quality result must never refill the cache');
   }finally{window.galleryNative.getDeviceThumbnail=original;release();}
  });
- await page.getByRole('button',{name:'Organize collections',exact:true}).click();
+ await showGalleryControls();await page.getByRole('button',{name:'Organize collections',exact:true}).click();
  await page.waitForFunction(()=>window.calls.albums>0);
  assert.deepEqual(errors,[]);
  console.log('PASS: album enumeration deferred; native thumbnail coalescing; AI labels preserve previews; changed media and quality epochs invalidate safely. Native fixtures only.');
  }else if(process.env.GALLERY_HEALTH_ONLY==='1'){
  await page.evaluate(()=>{window.analysisHealth={failed:2,queued:1,checked:5,indexed:20,passTotal:25,remaining:20,indexBytes:2048,decodedSearchBytes:1024,passWorkMs:5000,metrics:{'search-cached':{count:2,totalMs:100,lastMs:40,maxMs:60}}};});
- await page.getByRole('button',{name:'Organize collections',exact:true}).click();await page.locator('.gsmart-shortcuts').getByRole('button',{name:/Similar photos/}).click();await page.getByRole('button',{name:'Find similar photos',exact:true}).click();
+ await showGalleryControls();await page.getByRole('button',{name:'Organize collections',exact:true}).click();await page.locator('.gsmart-shortcuts').getByRole('button',{name:/Similar photos/}).click();await page.getByRole('button',{name:'Find similar photos',exact:true}).click();
  let analysis=page.getByRole('dialog',{name:'Find more in your photos'});await analysis.getByRole('button',{name:'Find similar photos',exact:true}).click();
  await analysis.getByText('About 20 left in this pass',{exact:true}).waitFor();await analysis.getByRole('button',{name:'Retry failed photos',exact:true}).click();assert.equal(await page.evaluate(()=>window.calls.intelligenceAction),'retry');
  await analysis.locator('summary').filter({hasText:'Performance & storage'}).click();await analysis.getByText(/2 samples/).waitFor();await analysis.getByRole('button',{name:'Clear performance history'}).click();assert.equal(await page.evaluate(()=>window.calls.clearedMetrics),true);
  await page.setViewportSize({width:390,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await page.screenshot({path:'work/qa-gallery-v3/analysis-health-230.png'});
- await analysis.getByRole('button',{name:'Close dialog',exact:true}).click();await page.getByRole('button',{name:'Back to collections',exact:true}).click();await page.getByRole('button',{name:'On my phone',exact:true}).click();await page.getByRole('button',{name:'Open Frame 001.jpg',exact:true}).click();await page.getByRole('dialog',{name:'Photo viewer'}).waitFor();await page.waitForFunction(()=>window.calls.priority?.includes('image:external:1'));await page.keyboard.press('Escape');
- await page.getByRole('button',{name:'Gallery settings',exact:true}).click();const settings=page.getByRole('dialog',{name:'Gallery settings'});await settings.getByRole('button',{name:'Verify recovery & organisation'}).click();const recovery=page.getByRole('dialog',{name:'Keep your organisation safe'});await recovery.getByRole('button',{name:'Verify saved metadata without restoring',exact:true}).click();assert.equal(await page.evaluate(()=>window.calls.recovery.action),'verify');await recovery.getByText(/95 photo records checked/).waitFor();await recovery.getByRole('button',{name:'Close dialog',exact:true}).click();if(await settings.count())await settings.getByRole('button',{name:'Close dialog',exact:true}).click();
+ await analysis.getByRole('button',{name:'Close dialog',exact:true}).click();await showGalleryControls();await page.getByRole('button',{name:'Back to collections',exact:true}).click();await showGalleryControls();await page.getByRole('button',{name:'On my phone',exact:true}).click();await page.getByRole('button',{name:'Open Frame 001.jpg',exact:true}).click();await page.getByRole('dialog',{name:'Photo viewer'}).waitFor();await page.waitForFunction(()=>window.calls.priority?.includes('image:external:1'));await page.keyboard.press('Escape');
+ await showGalleryControls();await page.getByRole('button',{name:'Gallery settings',exact:true}).click();const settings=page.getByRole('dialog',{name:'Gallery settings'});await settings.getByRole('button',{name:'Verify recovery & organisation'}).click();const recovery=page.getByRole('dialog',{name:'Keep your organisation safe'});await recovery.getByRole('button',{name:'Verify saved metadata without restoring',exact:true}).click();assert.equal(await page.evaluate(()=>window.calls.recovery.action),'verify');await recovery.getByText(/95 photo records checked/).waitFor();await recovery.getByRole('button',{name:'Close dialog',exact:true}).click();if(await settings.count())await settings.getByRole('button',{name:'Close dialog',exact:true}).click();
  await page.evaluate(()=>{Object.assign(window.intelligence,{people:true,state:'ready'});window.reviewMatches=[{id:'pair1',left:'person-group',right:'other1',leftName:'My friend',rightName:'Unnamed person',leftFace:'face-1',rightFace:'face-2'},{id:'pair2',left:'other2',right:'other3',leftName:'Another friend',rightName:'Unnamed person',leftFace:'face-1',rightFace:'face-2'}];});
- await page.getByRole('button',{name:'Organize collections',exact:true}).click();await page.locator('.gsmart-shortcuts').getByRole('button',{name:/People/}).click();await page.getByRole('button',{name:'Review possible matches · 2'}).click();assert.equal(await page.locator('.gsmart-matches article').count(),1);await page.getByRole('button',{name:'Skip for now',exact:true}).click();await page.getByText('Suggestion 2 of 2',{exact:true}).waitFor();await page.getByRole('button',{name:'Different people',exact:true}).click();await page.getByRole('button',{name:'Review possible matches · 1'}).waitFor();await page.getByRole('button',{name:'Same person · merge',exact:true}).click();await page.waitForFunction(()=>!(window.reviewMatches||[]).length);await page.getByRole('button',{name:'Undo last people change',exact:true}).click();await page.getByRole('button',{name:'Review possible matches · 1'}).waitFor();
+ await showGalleryControls();await page.getByRole('button',{name:'Organize collections',exact:true}).click();await page.locator('.gsmart-shortcuts').getByRole('button',{name:/People/}).click();await page.getByRole('button',{name:'Review possible matches · 2'}).click();assert.equal(await page.locator('.gsmart-matches article').count(),1);await page.getByRole('button',{name:'Skip for now',exact:true}).click();await page.getByText('Suggestion 2 of 2',{exact:true}).waitFor();await page.getByRole('button',{name:'Different people',exact:true}).click();await page.getByRole('button',{name:'Review possible matches · 1'}).waitFor();await page.getByRole('button',{name:'Same person · merge',exact:true}).click();await page.waitForFunction(()=>!(window.reviewMatches||[]).length);await page.getByRole('button',{name:'Undo last people change',exact:true}).click();await page.getByRole('button',{name:'Review possible matches · 1'}).waitFor();
  assert.deepEqual(errors,[]);console.log('PASS: actual analysis health, targeted retry, local timing clear, mobile layout, opened-photo priority and read-only verification UI; native/cloud calls are fixtures.');
  }else if(process.env.GALLERY_PAGING_ONLY==='1'){
  await page.locator('.pg-thumbnail img').first().waitFor();await page.getByRole('button',{name:'Open Frame 001.jpg',exact:true}).click();await page.locator('.pv-picture').waitFor({state:'visible'});await page.waitForTimeout(120);
- const before=await page.evaluate(()=>({thumbs:window.calls.thumbs.length,count:document.querySelector('.pg-count')?.textContent}));
+ const before=await page.evaluate(()=>({thumbs:window.calls.thumbs.length,count:document.querySelector('.pg-grid')?.dataset.loaded}));
  await page.evaluate(()=>scrollTo(0,document.body.scrollHeight));await page.waitForTimeout(200);
- assert.equal(await page.evaluate(()=>window.calls.thumbs.length),before.thumbs,'Hidden grid does not start thumbnail work');assert.equal(await page.locator('.pg-count').textContent(),before.count,'Grid sentinel is suspended during viewing');
+ assert.equal(await page.evaluate(()=>window.calls.thumbs.length),before.thumbs,'Hidden grid does not start thumbnail work');assert.equal(await page.locator('.pg-grid').getAttribute('data-loaded'),before.count,'Grid sentinel is suspended during viewing');
  await page.evaluate(()=>{for(let i=0;i<33;i++)document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}));});
  await page.waitForFunction(()=>/^\s*34\s*\//.test(document.querySelector('.pv-top span')?.textContent||''));
- await page.waitForFunction(()=>Number(document.querySelector('.pg-count')?.textContent.match(/(\d+) loaded/)?.[1])>=80);
+ await page.waitForFunction(()=>Number(document.querySelector('.pg-grid')?.dataset.loaded)>=80);
  assert.equal(await page.evaluate(()=>window.calls.thumbs.length),before.thumbs,'Viewer lookahead does not decode hidden grid thumbnails');
  await page.evaluate(()=>scrollTo(0,0));await page.getByRole('button',{name:'Back to photos',exact:true}).click();await page.getByRole('dialog',{name:'Photo viewer'}).waitFor({state:'detached'});assert.deepEqual(errors,[]);console.log('PASS: paused grid work during viewing; deliberate near-end pagination; rapid logical navigation.');
  }else if(process.env.GALLERY_SEARCH_ONLY==='1'){
  await page.evaluate(()=>{window.slowVisual=true;Object.assign(window.intelligence,{enabled:true,state:'ready',visual:true,modelReady:true,indexed:95});window.nativeEvents.galleryChanged?.({});});await page.waitForTimeout(100);
- await page.getByRole('button',{name:'Search photos',exact:true}).click();await page.getByRole('button',{name:'Smart search',exact:true}).click();
+ await showGalleryControls();await page.getByRole('button',{name:'Search photos',exact:true}).click();await page.getByRole('button',{name:'Smart search',exact:true}).click();
  await page.getByRole('searchbox',{name:'Search gallery'}).fill('mount');await page.waitForFunction(()=>window.calls.searches?.some(q=>q.query==='mount'&&q.textOnly));await page.waitForFunction(()=>document.querySelectorAll('.pg-tile').length===1);
  await page.getByRole('searchbox',{name:'Search gallery'}).fill('mountain temple');await page.waitForFunction(()=>window.calls.searches?.some(q=>q.query==='mountain temple'&&q.textOnly));await page.waitForFunction(()=>document.querySelectorAll('.pg-tile').length===1);
  assert.equal(await page.evaluate(()=>!!window.calls.completedSemantic),false,'Saved results show before slower visual refinement finishes');
  await page.waitForFunction(()=>window.calls.completedSemantic);await page.waitForFunction(()=>document.querySelectorAll('.pg-tile').length===3);
  assert.equal(await page.evaluate(()=>window.calls.searches.some(q=>q.query==='mount'&&!q.textOnly)),false,'Obsolete prefixes never invoke visual inference');assert.equal(await page.evaluate(()=>window.calls.preparedSearch),true);assert.deepEqual(errors,[]);
  console.log('PASS: automatic text-first search, approved model preparation, cancelled prefix refinement, progressive final matches. Native inference is a fixture; no device latency claim.');
+ }else if(process.env.GALLERY_PREVIEW_ONLY==='1'){
+  await page.evaluate(()=>scrollTo(0,450));
+  const candidate=await page.waitForFunction(()=>Array.from(document.querySelectorAll('.pg-open')).find(node=>{
+   const rect=node.getBoundingClientRect(),image=node.querySelector('img');
+   return rect.top>120&&rect.bottom<innerHeight-110&&image?.complete&&image.naturalWidth&&node.getAttribute('aria-label')?.endsWith('.jpg');
+  })?.getAttribute('aria-label'));
+  const label=await candidate.jsonValue();
+  assert.ok(label,'A visible tile with a decoded preview is available');
+  let release;
+  const gate=new Promise(resolve=>{release=resolve;});
+  await page.route('**/full/**',async route=>{await gate;await route.abort().catch(()=>{});});
+  try{
+   const button=page.getByRole('button',{name:label,exact:true});
+   const gridY=await page.evaluate(()=>scrollY);
+   assert.ok(gridY>200);
+   await button.click();
+   const viewer=page.getByRole('dialog',{name:'Photo viewer'});
+   await viewer.locator('.pv-slide:not([inert]) > .pv-live-poster').waitFor();
+   await viewer.getByText('Opening photo…',{exact:true}).waitFor();
+   assert.equal(await viewer.locator('.pv-slide:not([inert]) > img').evaluate(image=>image.naturalWidth),0);
+   await viewer.getByRole('button',{name:'Back to photos',exact:true}).click();
+   await viewer.waitFor({state:'detached'});
+   await page.waitForFunction(y=>Math.abs(scrollY-y)<3,gridY);
+   await button.click();
+   await viewer.locator('.pv-slide:not([inert]) > .pv-live-poster').waitFor();
+   release();
+   await viewer.getByText('Full photo unavailable.',{exact:true}).waitFor();
+   assert.equal(await viewer.locator('.pv-slide:not([inert]) > .pv-live-poster').count(),1);
+   await page.keyboard.press('Escape');
+   await viewer.waitFor({state:'detached'});
+   await page.waitForFunction(y=>Math.abs(scrollY-y)<3,gridY);
+   assert.deepEqual(errors,[]);
+   console.log('PASS: a slow or failed original keeps its preview, Back works before decode, and the grid keeps its scroll position.');
+  }finally{release();}
  }else if(process.env.GALLERY_VIEWER_ONLY==='1'){
  if(process.env.GALLERY_NO_THUMB!=='1'){await page.locator('.pg-thumbnail img').first().waitFor();await page.waitForFunction(()=>document.querySelector('.pg-thumbnail img')?.naturalWidth>0);}else await page.waitForTimeout(150);
  await page.getByRole('button',{name:'Open Frame 001.jpg',exact:true}).click();
@@ -177,10 +327,10 @@ try{
  }else if(process.env.GALLERY_SCROLL_ONLY==='1'){
  // A deep Favourites page also restores its Collections parent and its own saved position.
  await page.evaluate(()=>{window.favorites=window.media.slice(0,80).map(m=>m.id);window.dispatchEvent(new Event('atlas:gallery-restored'));});
- await page.getByRole('button',{name:'Organize collections',exact:true}).click();await page.waitForTimeout(120);const collectionsY=await page.evaluate(()=>scrollY);
- await page.getByRole('button',{name:/Favourites Your saved favourites/}).click();await page.locator('.pg-grid').waitFor();await page.waitForTimeout(150);await page.evaluate(()=>scrollTo(0,800));await page.waitForTimeout(80);const favouritesY=await page.evaluate(()=>scrollY);assert.ok(favouritesY>400);
+ await showGalleryControls();await page.getByRole('button',{name:'Organize collections',exact:true}).click();await page.waitForTimeout(120);const collectionsY=await page.evaluate(()=>scrollY);
+ await page.getByRole('button',{name:'Favourites',exact:true}).click();await page.locator('.pg-grid').waitFor();await page.waitForTimeout(150);await page.evaluate(()=>scrollTo(0,800));await page.waitForTimeout(80);const favouritesY=await page.evaluate(()=>scrollY);assert.ok(favouritesY>400);
  await page.evaluate(()=>window.dispatchEvent(new Event('atlas:back',{cancelable:true})));await page.getByRole('heading',{name:'Collections',exact:true}).waitFor();await page.waitForFunction(y=>Math.abs(scrollY-y)<3,collectionsY);
- await page.getByRole('button',{name:/Favourites Your saved favourites/}).click();await page.waitForFunction(y=>Math.abs(scrollY-y)<3,favouritesY);await page.getByRole('button',{name:'Back to collections'}).click();await page.waitForFunction(y=>Math.abs(scrollY-y)<3,collectionsY);
+ await page.getByRole('button',{name:'Favourites',exact:true}).click();await page.waitForFunction(y=>Math.abs(scrollY-y)<3,favouritesY);await showGalleryControls();await page.getByRole('button',{name:'Back to collections'}).click();await page.waitForFunction(y=>Math.abs(scrollY-y)<3,collectionsY);
 console.log('PASS: independent Favourites and Collections scroll positions, native Back, cached revisit.');
  }else{
  // Grid pinching never changes the fixed photo layout.
@@ -189,14 +339,14 @@ console.log('PASS: independent Favourites and Collections scroll positions, nati
  await pinchGrid(50,80);await page.waitForTimeout(100);assert.equal(Number(await page.locator('.pg-grid').getAttribute('data-density')),initialDensity);
  await pinchGrid(100,65);await page.waitForTimeout(100);assert.equal(Number(await page.locator('.pg-grid').getAttribute('data-density')),initialDensity);await gridTouch.send('Emulation.setPageScaleFactor',{pageScaleFactor:1});await gridTouch.detach();
  // A scrolled subpage must not move the parent. Returning restores the loaded list too.
- await page.evaluate(()=>scrollTo(0,400));await page.waitForTimeout(80);const photosY=await page.evaluate(()=>scrollY);
- await page.getByRole('button',{name:'Organize collections',exact:true}).click();await page.waitForFunction(()=>scrollY===0);
+ await page.evaluate(()=>scrollTo(0,400));await page.waitForTimeout(80);await showGalleryControls();const photosY=await page.evaluate(()=>scrollY);
+ await showGalleryControls();await page.getByRole('button',{name:'Organize collections',exact:true}).click();await page.waitForFunction(()=>scrollY===0);
  await page.evaluate(()=>scrollTo(0,500));await page.waitForTimeout(80);
- await page.getByRole('button',{name:'On my phone',exact:true}).click();await page.waitForFunction(y=>Math.abs(scrollY-y)<3,photosY);
+ await showGalleryControls();await page.getByRole('button',{name:'On my phone',exact:true}).click();await page.waitForFunction(y=>Math.abs(scrollY-y)<3,photosY);
  await page.evaluate(()=>scrollTo(0,0));
  // Collections use real UI flows with native fixtures; none of these choices may upload or delete a phone file.
- await page.getByRole('button',{name:'Organize collections',exact:true}).click();
- await page.getByRole('button',{name:/Favourites Your saved favourites/}).click();await page.getByRole('heading',{name:'Favourites',exact:true}).waitFor();assert.equal(await page.locator('.pg-tile').count(),0);assert.equal(await page.getByRole('button',{name:'Organize collections'}).getAttribute('aria-current'),'page');await page.getByRole('button',{name:'Back to collections'}).click();
+ await showGalleryControls();await page.getByRole('button',{name:'Organize collections',exact:true}).click();
+ await page.getByRole('button',{name:'Favourites',exact:true}).click();await page.getByRole('heading',{name:'Favourites',exact:true}).waitFor();assert.equal(await page.locator('.pg-tile').count(),0);await showGalleryControls();assert.equal(await page.getByRole('button',{name:'Organize collections'}).getAttribute('aria-current'),'page');await showGalleryControls();await page.getByRole('button',{name:'Back to collections'}).click();
  await page.locator('.gsmart-shortcuts').getByRole('button',{name:/Similar photos/}).click();
  await page.getByRole('button',{name:'Find similar photos',exact:true}).click();
  let analysis=page.getByRole('dialog',{name:'Find more in your photos'});
@@ -212,7 +362,7 @@ console.log('PASS: independent Favourites and Collections scroll positions, nati
  await comparison.getByRole('button',{name:'Close dialog',exact:true}).click();
  await page.setViewportSize({width:390,height:844});await page.screenshot({path:'work/qa-gallery-v3/similar-photos-mobile.png'});
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
- await page.getByRole('button',{name:'Back to collections',exact:true}).click();
+ await showGalleryControls();await page.getByRole('button',{name:'Back to collections',exact:true}).click();
  await page.locator('.gsmart-shortcuts').getByRole('button',{name:/People/}).click();
  await page.getByRole('button',{name:'Set up people grouping',exact:true}).click();
  analysis=page.getByRole('dialog',{name:'Find more in your photos'});
@@ -256,25 +406,25 @@ console.log('PASS: independent Favourites and Collections scroll positions, nati
  await page.getByRole('button',{name:'Forget people data',exact:true}).click();
  await page.getByRole('dialog',{name:'Forget people data?'}).getByRole('button',{name:'Forget people data',exact:true}).click();
  await page.getByRole('button',{name:'Set up people grouping',exact:true}).waitFor();assert.equal(await page.evaluate(()=>window.intelligence.people),false);
- await page.getByRole('button',{name:'Back to collections',exact:true}).click();
+ await showGalleryControls();await page.getByRole('button',{name:'Back to collections',exact:true}).click();
  await page.locator('.gsmart-shortcuts').getByRole('button',{name:/Albums & memories/}).click();
  await page.getByRole('button',{name:'Open This month',exact:true}).click();
  await page.waitForFunction(()=>document.querySelectorAll('.pg-tile').length===3);
  assert.equal((await page.evaluate(()=>window.calls.curated)).key,'this-month');
- assert.equal(await page.getByRole('button',{name:'Search photos',exact:true}).count(),0);
+ await showGalleryControls();assert.equal(await page.getByRole('button',{name:'Search photos',exact:true}).count(),0);
  await page.getByRole('button',{name:'Open Frame 001.jpg',exact:true}).click();await page.getByRole('button',{name:'Back to photos',exact:true}).click();await page.getByRole('dialog',{name:'Photo viewer'}).waitFor({state:'detached'});
- await page.getByRole('button',{name:'Back to collections',exact:true}).click();
+ await showGalleryControls();await page.getByRole('button',{name:'Back to collections',exact:true}).click();
  await page.getByRole('button',{name:'Hide this memory',exact:true}).click();
  assert.equal(await page.getByRole('button',{name:'Open This day in 2025',exact:true}).count(),0);
  await page.getByRole('button',{name:'Show hidden memories',exact:true}).click();
  await page.getByRole('button',{name:'Open This day in 2025',exact:true}).waitFor();
  await page.screenshot({path:'work/qa-gallery-v3/memories-mobile.png'});
  assert.equal((await page.evaluate(()=>window.calls.public)).length,0);assert.equal((await page.evaluate(()=>window.calls.private)).length,0);assert.equal(await page.evaluate(()=>window.calls.trash),undefined);
- await page.getByRole('button',{name:'On my phone',exact:true}).click();
+ await showGalleryControls();await page.getByRole('button',{name:'On my phone',exact:true}).click();
  await page.evaluate(()=>Object.assign(window.intelligence,{state:'off',enabled:false,people:false,similar:false,indexed:0}));
  await page.setViewportSize({width:1440,height:1000});
  // Smart search is opt in, with explicit model size, album scope, pause/resume and a reversible clear.
- await page.getByRole('button',{name:'Backup and cloud',exact:true}).click();
+ await showGalleryControls();await page.getByRole('button',{name:'Backup and cloud',exact:true}).click();
  await page.getByRole('button',{name:/Save names & organisation/}).click();
  let recovery=page.getByRole('dialog',{name:'Keep your organisation safe'});
  await recovery.getByRole('checkbox',{name:/Save changes automatically/}).check();
@@ -302,8 +452,8 @@ console.log('PASS: independent Favourites and Collections scroll positions, nati
  await smartDialog.getByRole('button',{name:'Resume analysis',exact:true}).click();
  await smartDialog.getByRole('button',{name:'Close dialog',exact:true}).click();
  await page.evaluate(()=>Object.assign(window.intelligence,{indexed:24,enabled:true,state:'ready',modelReady:true}));
- await page.getByRole('button',{name:'On my phone',exact:true}).click();
- await page.getByRole('button',{name:'Search photos',exact:true}).click();
+ await showGalleryControls();await page.getByRole('button',{name:'On my phone',exact:true}).click();
+ await showGalleryControls();await page.getByRole('button',{name:'Search photos',exact:true}).click();
  await page.getByRole('button',{name:'Search settings',exact:true}).click();
  smartDialog=page.getByRole('dialog',{name:'Find more in your photos'});await smartDialog.getByRole('button',{name:'Scan for new photos',exact:true}).waitFor();
  await smartDialog.getByRole('button',{name:'Close dialog',exact:true}).click();
@@ -372,26 +522,27 @@ console.log('PASS: independent Favourites and Collections scroll positions, nati
  await page.screenshot({path:'work/qa-gallery-v3/dismiss-drag.png'});await page.mouse.up();
  await page.getByRole('dialog',{name:'Photo viewer'}).waitFor({state:'detached'});
  assert.ok(await page.locator('.pg-grid').isVisible());
- async function selectTwo(){await page.getByRole('button',{name:'Select Frame 001.jpg',exact:true}).click();await page.getByRole('button',{name:'Select Frame 002.jpg',exact:true}).click();}
+ async function startSelecting(){const select=page.getByRole('button',{name:'Select',exact:true});if(await select.count())await select.click();}
+ async function selectTwo(){await startSelecting();await page.getByRole('button',{name:'Select Frame 001.jpg',exact:true}).click();await page.getByRole('button',{name:'Select Frame 002.jpg',exact:true}).click();}
  async function tripSteps(){const dialog=page.getByRole('dialog',{name:'Add to my atlas'});await dialog.getByRole('button',{name:'Add to a trip',exact:false}).click();await dialog.getByRole('button',{name:'The Himalayan journal',exact:true}).click();await dialog.getByRole('button',{name:'Choose a place',exact:true}).click();await dialog.getByRole('button',{name:'The lake',exact:true}).click();await dialog.getByRole('button',{name:'Review selection',exact:true}).click();return dialog;}
- await page.getByRole('button',{name:'Select',exact:true}).click();await page.getByRole('button',{name:'Open Frame 001.jpg',exact:true}).click();assert.equal(await page.getByRole('dialog').count(),0);await page.getByRole('button',{name:'Done',exact:true}).click();
- await selectTwo();await page.getByRole('button',{name:'Add or back up',exact:true}).click();let assign=await tripSteps();await page.screenshot({path:'work/qa-gallery-v3/assign-review-desktop.png'});await assign.getByRole('button',{name:'Add to trip',exact:true}).click();await page.getByText(/Selections saved under this trip/).waitFor();assert.equal(await page.evaluate(()=>window.calls.public.length),0);assert.equal((await page.evaluate(()=>window.trips()))[0].websitePlaces[0].files.length,2);
- await page.getByRole('button',{name:'Dismiss notification'}).click();await selectTwo();await page.getByRole('button',{name:'Add or back up',exact:true}).click();assign=await tripSteps();await assign.getByRole('button',{name:'Upload a public copy',exact:false}).click();assert.equal(await assign.getByRole('button',{name:'Upload & add to trip',exact:true}).isDisabled(),true);await assign.getByRole('checkbox').check();await assign.getByRole('button',{name:'Upload & add to trip',exact:true}).click();await page.getByText(/Originals queued on Android/).waitFor();assert.equal(await page.evaluate(()=>window.calls.public.length),1);
- await page.getByRole('button',{name:'Dismiss notification'}).click();await page.getByRole('button',{name:'Select Frame 003.jpg',exact:true}).click();await page.getByRole('button',{name:'Add or back up',exact:true}).click();await page.getByRole('dialog').getByRole('button',{name:'Back up privately',exact:false}).click();await page.getByRole('dialog').getByRole('button',{name:'Back up originals',exact:true}).click();await page.getByText(/Encrypted private uploads queued/).waitFor();assert.equal(await page.evaluate(()=>window.calls.private[0].slot),'private');await page.getByRole('button',{name:'Dismiss notification'}).click();
- await page.getByRole('button',{name:'Organize collections',exact:true}).click();await page.getByRole('button',{name:'Open album Camera',exact:true}).click();await page.locator('.pg-tile').first().waitFor();assert.equal(await page.locator('.gw-heading h1').innerText(),'Camera');await page.getByRole('button',{name:'Back to collections',exact:true}).click();await page.getByRole('button',{name:'Open album Archive',exact:true}).locator('img').waitFor();await page.screenshot({path:'work/qa-gallery-v3/organize-desktop.png'});
+ await page.getByRole('button',{name:'Select',exact:true}).click();await page.getByRole('button',{name:'Select Frame 001.jpg',exact:true}).click();assert.equal(await page.getByRole('dialog').count(),0);await page.getByRole('button',{name:'Done',exact:true}).click();
+ await selectTwo();await openSelectionAction('Add or back up');let assign=await tripSteps();await page.screenshot({path:'work/qa-gallery-v3/assign-review-desktop.png'});await assign.getByRole('button',{name:'Add to trip',exact:true}).click();await page.getByText(/Selections saved under this trip/).waitFor();assert.equal(await page.evaluate(()=>window.calls.public.length),0);assert.equal((await page.evaluate(()=>window.trips()))[0].websitePlaces[0].files.length,2);
+ await page.getByRole('button',{name:'Dismiss notification'}).click();await selectTwo();await openSelectionAction('Add or back up');assign=await tripSteps();await assign.getByRole('button',{name:'Upload a public copy',exact:false}).click();assert.equal(await assign.getByRole('button',{name:'Upload & add to trip',exact:true}).isDisabled(),true);await assign.getByRole('checkbox').check();await assign.getByRole('button',{name:'Upload & add to trip',exact:true}).click();await page.getByText(/Originals queued on Android/).waitFor();assert.equal(await page.evaluate(()=>window.calls.public.length),1);
+ await page.getByRole('button',{name:'Dismiss notification'}).click();await startSelecting();await page.getByRole('button',{name:'Select Frame 003.jpg',exact:true}).click();await openSelectionAction('Add or back up');await page.getByRole('dialog').getByRole('button',{name:'Back up privately',exact:false}).click();await page.getByRole('dialog').getByRole('button',{name:'Back up originals',exact:true}).click();await page.getByText(/Encrypted private uploads queued/).waitFor();assert.equal(await page.evaluate(()=>window.calls.private[0].slot),'private');await page.getByRole('button',{name:'Dismiss notification'}).click();
+ await showGalleryControls();await page.getByRole('button',{name:'Organize collections',exact:true}).click();await page.getByRole('button',{name:'Open album Camera',exact:true}).click();await page.locator('.pg-tile').first().waitFor();assert.equal(await page.locator('.gw-heading h1').innerText(),'Camera');await showGalleryControls();await page.getByRole('button',{name:'Back to collections',exact:true}).click();await page.getByRole('button',{name:'Open album Archive',exact:true}).locator('img').waitFor();await page.screenshot({path:'work/qa-gallery-v3/organize-desktop.png'});
  await page.locator('.gc-trips').getByRole('button',{name:/The Himalayan journal/}).click();await page.waitForFunction(()=>document.querySelectorAll('.pg-tile').length===2);
  await page.evaluate(()=>{for(const j of window.jobs){j.status='complete';j.verified=true;j.uploadedBytes=j.totalBytes;j.publicUrl=location.origin+'/'+j.key;}});
  await page.getByRole('button',{name:'Open this trip’s website & cover controls'}).click();await page.getByRole('button',{name:'Publish / update website',exact:true}).click();const publish=page.getByRole('dialog',{name:'Publish this journey'});await publish.getByRole('checkbox').check();await publish.getByRole('button',{name:'Publish to website',exact:true}).click();await publish.getByRole('link',{name:'View my trip'}).waitFor();await publish.getByRole('button',{name:'Close Publish this journey'}).click();assert.equal((await page.evaluate(()=>window.trips()))[0].websitePublishedMediaIds.length,2);
- await page.getByRole('button',{name:'Backup and cloud',exact:true}).click();await page.getByText('A second home for your photos.',{exact:true}).waitFor();assert.equal(await page.getByRole('link',{name:/Private cloud library/}).getAttribute('href'),'/secret/gallery/library#library');await page.screenshot({path:'work/qa-gallery-v3/backup-desktop.png'});
- await page.getByRole('button',{name:'Public cloud files',exact:false}).click();await page.locator('.pg-tile').waitFor();assert.equal(await page.getByRole('button',{name:'Gallery filters',exact:true}).count(),0);await page.getByRole('button',{name:'Search photos',exact:true}).click();await page.getByRole('button',{name:'View options',exact:true}).click();await page.getByRole('combobox',{name:'Cloud bucket'}).selectOption('private');await page.getByRole('button',{name:'Show photos',exact:true}).click();await page.locator('.pg-open').first().click();await viewer.locator('.pv-slide:not([inert])>img').waitFor();assert.equal(await viewer.locator('.pv-slide:not([inert])>img').getAttribute('src'),'/full/private.webp');await page.keyboard.press('Escape');await page.waitForFunction(()=>window.calls.releases.length===1);assert.equal(await page.evaluate(()=>window.calls.releases.length),1);
- await page.setViewportSize({width:390,height:844});await page.getByRole('button',{name:'On my phone',exact:true}).click();await page.locator('.pg-tile').nth(39).waitFor();assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);assert.ok((await page.locator('.pg-grid').boundingBox()).y<250);await page.waitForFunction(()=>[...document.querySelectorAll('.pg-tile')].filter(n=>{const r=n.getBoundingClientRect();return r.top<innerHeight-80&&r.bottom>100}).every(n=>{const img=n.querySelector('img');return img&&img.complete&&img.naturalWidth>0}));await page.screenshot({path:'work/qa-gallery-v3/photos-mobile.png'});
- await page.getByRole('button',{name:'Search photos',exact:true}).click();await page.getByRole('searchbox',{name:'Search gallery'}).fill('Frame 005');await page.waitForFunction(()=>document.querySelectorAll('.pg-tile').length===1);await page.locator('.pg-open').click();await page.waitForFunction(()=>document.querySelector('.pv-video video')?.readyState>=2);assert.equal(await viewer.locator('video').evaluate(v=>v.controls),false);await page.getByRole('button',{name:'Pause video',exact:true}).click();assert.equal(await viewer.locator('video').evaluate(v=>v.paused),true);await page.getByRole('button',{name:'Play video',exact:true}).click();await page.waitForFunction(()=>!document.querySelector('.pv-video video').paused);await page.keyboard.press('Escape');await page.getByRole('button',{name:'Close search'}).click();await page.locator('.pg-tile').nth(39).waitFor();
- await page.getByRole('button',{name:'Organize collections',exact:true}).click();await page.screenshot({path:'work/qa-gallery-v3/organize-mobile.png',fullPage:true});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
- await page.getByRole('button',{name:'Backup and cloud',exact:true}).click();await page.screenshot({path:'work/qa-gallery-v3/backup-mobile.png',fullPage:true});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+ await showGalleryControls();await page.getByRole('button',{name:'Backup and cloud',exact:true}).click();await page.getByText('A second home for your photos.',{exact:true}).waitFor();assert.equal(await page.getByRole('link',{name:/Private cloud library/}).getAttribute('href'),'/secret/gallery/library#library');await page.screenshot({path:'work/qa-gallery-v3/backup-desktop.png'});
+ await page.getByRole('button',{name:'Public cloud files',exact:false}).click();await page.locator('.pg-tile').waitFor();assert.equal(await page.getByRole('button',{name:'Gallery filters',exact:true}).count(),0);await showGalleryControls();await page.getByRole('button',{name:'Search photos',exact:true}).click();await page.getByRole('button',{name:'View options',exact:true}).click();await page.getByRole('combobox',{name:'Cloud bucket'}).selectOption('private');await page.getByRole('button',{name:'Show photos',exact:true}).click();await page.locator('.pg-open').first().click();await viewer.locator('.pv-slide:not([inert])>img').waitFor();assert.equal(await viewer.locator('.pv-slide:not([inert])>img').getAttribute('src'),'/full/private.webp');await page.keyboard.press('Escape');await page.waitForFunction(()=>window.calls.releases.length===1);assert.equal(await page.evaluate(()=>window.calls.releases.length),1);
+ await page.setViewportSize({width:390,height:844});await showGalleryControls();await page.getByRole('button',{name:'On my phone',exact:true}).click();await page.locator('.pg-tile').nth(39).waitFor();assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);assert.ok((await page.locator('.pg-grid').boundingBox()).y<250);await page.waitForFunction(()=>[...document.querySelectorAll('.pg-tile')].filter(n=>{const r=n.getBoundingClientRect();return r.top<innerHeight-80&&r.bottom>100}).every(n=>{const img=n.querySelector('img');return img&&img.complete&&img.naturalWidth>0}));await page.screenshot({path:'work/qa-gallery-v3/photos-mobile.png'});
+ await showGalleryControls();await page.getByRole('button',{name:'Search photos',exact:true}).click();await page.getByRole('searchbox',{name:'Search gallery'}).fill('Frame 005');await page.waitForFunction(()=>document.querySelectorAll('.pg-tile').length===1);await page.locator('.pg-open').click();await page.waitForFunction(()=>document.querySelector('.pv-video video')?.readyState>=2);assert.equal(await viewer.locator('video').evaluate(v=>v.controls),false);await page.getByRole('button',{name:'Pause video',exact:true}).click();assert.equal(await viewer.locator('video').evaluate(v=>v.paused),true);await page.getByRole('button',{name:'Play video',exact:true}).click();await page.waitForFunction(()=>!document.querySelector('.pv-video video').paused);await page.keyboard.press('Escape');await page.getByRole('button',{name:'Close search'}).click();await page.locator('.pg-tile').nth(39).waitFor();
+ await showGalleryControls();await page.getByRole('button',{name:'Organize collections',exact:true}).click();await page.screenshot({path:'work/qa-gallery-v3/organize-mobile.png',fullPage:true});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+ await showGalleryControls();await page.getByRole('button',{name:'Backup and cloud',exact:true}).click();await page.screenshot({path:'work/qa-gallery-v3/backup-mobile.png',fullPage:true});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
  await page.evaluate(()=>{window.jobs.forEach(j=>{j.status='queued';j.verified=false});});await page.getByRole('button',{name:'Transfers',exact:false}).click();page.once('dialog',d=>d.accept());await page.getByRole('dialog').getByRole('button',{name:'Cancel transfer'}).first().click();await page.waitForFunction(()=>window.jobs.some(j=>j.status==='cancelled'));await page.keyboard.press('Escape');
  async function openMore(){if(await page.locator('.pv-bottom').evaluate(el=>el.classList.contains('is-hidden')))await page.locator('.pv-picture').click({position:{x:20,y:20}});await page.getByRole('button',{name:'More photo actions'}).click();}
  // Original-only viewer gestures and native actions on a mobile viewport.
- await page.getByRole('button',{name:'On my phone',exact:true}).click();await page.locator('.pg-open').first().click();
+ await showGalleryControls();await page.getByRole('button',{name:'On my phone',exact:true}).click();await page.locator('.pg-open').first().click();
  let picture=page.locator('.pv-picture');await picture.waitFor({state:'visible'});let r=await picture.boundingBox();const x=r.x+r.width/2,y=r.y+r.height*.55;
  const touchNew=await context.newCDPSession(page);
  const gesture=async(dx,dy)=>{await page.locator('.pv-picture').waitFor({state:'visible'});await page.waitForFunction(()=>!document.querySelector('.pv-picture')?.classList.contains('is-settling'));await touchNew.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});for(let step=1;step<=6;step++)await touchNew.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x+dx*step/6,y:y+dy*step/6}]});await touchNew.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});};
@@ -399,14 +550,20 @@ console.log('PASS: independent Favourites and Collections scroll positions, nati
  await openMore();await page.getByRole('region',{name:'Photo actions'}).waitFor();await page.getByRole('button',{name:'Share original file',exact:true}).click();await page.waitForFunction(()=>window.calls.shared?.length===1);assert.equal(await page.locator('.pv-bottom').getByRole('button',{name:'Photo details',exact:true}).count(),1);
  await page.screenshot({path:'work/qa-gallery-v3/original-viewer-mobile.png'});await gesture(0,170);await page.getByRole('dialog',{name:'Photo viewer'}).waitFor({state:'detached'});
  // New settings and privacy tools use actual dialogs and controls, with explicit native fixture seams.
- await page.getByRole('button',{name:'Gallery settings',exact:true}).click();let settings=page.getByRole('dialog',{name:'Gallery settings'});await settings.getByLabel('Preview quality preset').selectOption('high');await page.waitForFunction(()=>window.galleryCache?.previewQuality===98&&window.galleryCache?.previewMaxEdge===2560);await settings.getByLabel('Photo cache limit').selectOption('32');await page.waitForFunction(()=>window.galleryCache?.limitMiB===32);await settings.getByRole('button',{name:'Clear thumbnails & video frames'}).click();await page.waitForFunction(()=>window.galleryCache?.files===0);await settings.getByRole('button',{name:'Close dialog',exact:true}).click();
+ await showGalleryControls();await page.getByRole('button',{name:'Gallery settings',exact:true}).click();let settings=page.getByRole('dialog',{name:'Gallery settings'});await settings.getByLabel('Preview quality preset').selectOption('high');await page.waitForFunction(()=>window.galleryCache?.previewQuality===98&&window.galleryCache?.previewMaxEdge===2560);await settings.getByLabel('Photo cache limit').selectOption('32');await page.waitForFunction(()=>window.galleryCache?.limitMiB===32);await settings.getByRole('button',{name:'Clear thumbnails & video frames'}).click();await page.waitForFunction(()=>window.galleryCache?.files===0);await settings.getByRole('button',{name:'Close dialog',exact:true}).click();
  await page.getByRole('button',{name:'Open Frame 001.jpg',exact:true}).click();await openMore();let morePanel=page.getByRole('region',{name:'Photo actions'});assert.equal(await morePanel.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(255, 255, 255)');await morePanel.getByRole('button',{name:'Edit photo',exact:true}).click();let editor=page.getByRole('dialog',{name:'Edit a copy'});await editor.getByRole('img',{name:'Editing preview'}).waitFor();await editor.getByRole('button',{name:'Rotate right'}).click();await editor.getByRole('combobox',{name:'Crop proportions',exact:true}).selectOption('1');await editor.getByRole('button',{name:'Save edited copy'}).click();await editor.waitFor({state:'detached'});assert.equal((await page.evaluate(()=>window.calls.photoEdit)).recipe.aspect,1);assert.equal((await page.evaluate(()=>window.calls.photoEdit)).recipe.angle,90);
  await openMore();morePanel=page.getByRole('region',{name:'Photo actions'});await morePanel.getByRole('checkbox',{name:/Remove location tags/}).check();await morePanel.getByRole('button',{name:'Share location-free copy'}).click();await page.waitForFunction(()=>window.calls.sanitized?.id===window.media[0].id);await openMore();await page.getByRole('button',{name:'Play motion photo',exact:true}).click();await page.waitForFunction(()=>document.querySelector('.pv-video video')?.readyState>=2);await openMore();await page.getByRole('button',{name:'Back to still photo'}).click();await page.getByRole('button',{name:'Back to photos',exact:true}).click();
  await page.getByRole('button',{name:'Open Frame 005.mp4',exact:true}).click();await page.waitForFunction(()=>document.querySelector('.pv-video video')?.readyState>=2);await openMore();await page.getByRole('button',{name:'Browse video frames',exact:true}).click();await page.getByRole('region',{name:'Video frames'}).getByRole('button',{name:'Seek to frame 5'}).click();await page.waitForFunction(()=>document.querySelector('.pv-video video')?.currentTime>=2);await page.keyboard.press('Escape');await openMore();await page.getByRole('button',{name:'Use current frame as video cover',exact:true}).click();await page.waitForFunction(()=>window.calls.videoState?.cover===true);await page.getByRole('button',{name:'Back to photos',exact:true}).click();
  // Create an album from selection, then open it through Collections; no upload or move occurs.
- await page.getByRole('button',{name:'Select Frame 001.jpg',exact:true}).click();await page.getByRole('button',{name:'Select Frame 002.jpg',exact:true}).click();await page.getByRole('complementary',{name:'Selected media actions'}).getByRole('button',{name:'Album',exact:true}).click();let albumDialog=page.getByRole('dialog',{name:'Add to album'});await albumDialog.getByRole('textbox',{name:'Album name'}).fill('Friends on the road');await albumDialog.getByRole('button',{name:'Create album & add selection',exact:true}).click();await albumDialog.waitFor({state:'detached'});await page.getByRole('button',{name:'Dismiss notification'}).click();await page.getByRole('button',{name:'Clear selection',exact:true}).click();
- await page.getByRole('button',{name:'Organize collections',exact:true}).click();await page.locator('.gsmart-shortcuts').getByRole('button',{name:/My albums/}).click();await page.getByRole('button',{name:'Open Friends on the road',exact:true}).click();await page.waitForFunction(()=>document.querySelectorAll('.pg-tile').length===2);assert.equal(await page.evaluate(()=>window.calls.curated.kind),'albums');
- await page.getByRole('button',{name:'On my phone',exact:true}).click();const previousFiles=(await page.evaluate(()=>window.trips()))[0].websitePlaces[0].files.length;await page.locator('.pg-open').first().click();page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'Delete',exact:true}).click();await page.waitForFunction(()=>window.calls.trash?.trashed===true);assert.equal((await page.evaluate(()=>window.trips()))[0].websitePlaces[0].files.length,previousFiles);await page.getByRole('button',{name:'On my phone',exact:true}).click();await page.evaluate(()=>{window.media=Array.from({length:2000},(_,i)=>({...window.media[i%95],id:'image:external:'+(i+1),name:'Large library '+i+'.jpg',kind:'photo',mimeType:'image/jpeg',modifiedAt:2000+i,uri:'/full/'+i+'.webp'}));});assert.equal(await page.getByRole('button',{name:'Gallery filters',exact:true}).count(),0);await page.getByRole('button',{name:'Search photos',exact:true}).click();await page.getByRole('button',{name:'View options',exact:true}).click();await page.getByRole('button',{name:'Refresh gallery',exact:true}).click();await page.getByRole('button',{name:'Show photos',exact:true}).click();for(let i=0;i<7;i++){const before=Number((await page.locator('.pg-count').innerText()).match(/(\d+) loaded/)[1]);if(before>=200)break;await page.locator('.pg-more').scrollIntoViewIfNeeded();await page.waitForFunction(previous=>Number(document.querySelector('.pg-count')?.textContent.match(/(\d+) loaded/)?.[1]||0)>previous,before);}const loaded=Number((await page.locator('.pg-count').innerText()).match(/(\d+) loaded/)[1]);assert.ok(loaded>=200);assert.ok(await page.locator('.pg-tile').count()<100);
+ await startSelecting();await page.getByRole('button',{name:'Select Frame 001.jpg',exact:true}).click();await page.getByRole('button',{name:'Select Frame 002.jpg',exact:true}).click();await page.getByRole('complementary',{name:'Selected media actions'}).getByRole('button',{name:'Add to album',exact:true}).click();let albumDialog=page.getByRole('dialog',{name:'Add to album'});await albumDialog.getByRole('textbox',{name:'Album name'}).fill('Friends on the road');await albumDialog.getByRole('button',{name:'Create album & add selection',exact:true}).click();await albumDialog.waitFor({state:'detached'});await page.getByRole('button',{name:'Dismiss notification'}).click();await page.getByRole('button',{name:'Done',exact:true}).click();
+ await showGalleryControls();await page.getByRole('button',{name:'Organize collections',exact:true}).click();await page.locator('.gsmart-shortcuts').getByRole('button',{name:/My albums/}).click();await page.getByRole('button',{name:'Open Friends on the road',exact:true}).click();await page.waitForFunction(()=>document.querySelectorAll('.pg-tile').length===2);assert.equal(await page.evaluate(()=>window.calls.curated.kind),'albums');
+ await startSelecting();
+ await page.getByRole('button',{name:'Select Frame 002.jpg',exact:true}).click();
+ await openSelectionAction('Use as cover');
+ await page.waitForFunction(()=>window.calls.albumEdit.action==='cover' && window.calls.albumEdit.cover===window.media[1].id);
+ await page.getByRole('button',{name:'Done',exact:true}).click();
+
+ await showGalleryControls();await page.getByRole('button',{name:'On my phone',exact:true}).click();const previousFiles=(await page.evaluate(()=>window.trips()))[0].websitePlaces[0].files.length;await page.locator('.pg-open').first().click();page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'Delete',exact:true}).click();await page.waitForFunction(()=>window.calls.trash?.trashed===true);assert.equal((await page.evaluate(()=>window.trips()))[0].websitePlaces[0].files.length,previousFiles);await showGalleryControls();await page.getByRole('button',{name:'On my phone',exact:true}).click();await page.evaluate(()=>{window.media=Array.from({length:2000},(_,i)=>({...window.media[i%95],id:'image:external:'+(i+1),name:'Large library '+i+'.jpg',kind:'photo',mimeType:'image/jpeg',modifiedAt:2000+i,uri:'/full/'+i+'.webp'}));});assert.equal(await page.getByRole('button',{name:'Gallery filters',exact:true}).count(),0);await showGalleryControls();await page.getByRole('button',{name:'Search photos',exact:true}).click();await page.getByRole('button',{name:'View options',exact:true}).click();await page.getByRole('button',{name:'Refresh gallery',exact:true}).click();await page.getByRole('button',{name:'Show photos',exact:true}).click();for(let i=0;i<7;i++){const before=Number(await page.locator('.pg-grid').getAttribute('data-loaded'));if(before>=200)break;await page.locator('.pg-more').scrollIntoViewIfNeeded();await page.waitForFunction(previous=>Number(document.querySelector('.pg-grid')?.dataset.loaded||0)>previous,before);}const loaded=Number(await page.locator('.pg-grid').getAttribute('data-loaded'));assert.ok(loaded>=200);assert.ok(await page.locator('.pg-tile').count()<100);
  assert.deepEqual(errors,[]);
  console.log('PASS: three task workspaces; no old dashboard chrome; photo-first viewport; album/trip navigation; select mode; guided local/public/private workflows; explicit upload consent; website publication; private preview cleanup; search/video controls; mobile layouts; cancellation; bounded 2,000-item library. Similar-photo picks, original inspection, explicit face-analysis consent, confirmed names, face correction/forgetting, metadata albums and memory hide/restore. Smart search settings, explicit model consent, album scope, pause/resume, ranked search integration and safe removal. Native fixtures only; no cloud or device claims.');
 }

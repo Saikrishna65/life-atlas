@@ -3,6 +3,8 @@ import type {PublicPlace} from "@/lib/queries/public-content";
 import PublicPageReady from "@/components/layout/PublicPageReady";
 import dynamic from "next/dynamic";
 import { Suspense, useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
+import {withAdventureCatalog} from "@/lib/public-trips/adventures";
+import {usePublicCatalog} from "./usePublicCatalog";
 import type {PeoplePhoto} from "@/lib/public-trips/types";
 import type { TripArchiveEntry } from "@/lib/public-trips/archive";
 import type { ScrapbookFrame } from "@/lib/public-trips/scrapbook";
@@ -17,6 +19,7 @@ const pendingChapter = () => <span hidden data-public-ready="pending" />;
 const Observatory = dynamic(() => import("./Observatory"), {loading:pendingChapter});
 const TravelScrapbook = dynamic(() => import("./TravelScrapbook"), {loading:pendingChapter});
 const PeopleMoments = dynamic(() => import("./PeopleMoments"), {loading:pendingChapter});
+const Adventures = dynamic(() => import("./Adventures"), {loading:pendingChapter});
 const TripArchive = dynamic(() => import("./TripArchive"), {loading:pendingChapter});
 const PublishedMedia = dynamic(() => import("./PublishedMedia"), {loading:pendingChapter});
 const Beyond = dynamic(() => import("./Beyond"), {loading:pendingChapter});
@@ -92,8 +95,10 @@ function Deferred({
     </div>
   );
 }
-export default function LivingWorld({ places=[], scrapbookMedia = [], trips, peoplePhotos, curatedRibbon=false,curatedArchive=false }: { places?:PublicPlace[]; scrapbookMedia?: ScrapbookFrame[]; trips: TripArchiveEntry[]; peoplePhotos?:PeoplePhoto[];curatedRibbon?:boolean;curatedArchive?:boolean }) {
+export default function LivingWorld({ adventures=[], places=[], scrapbookMedia = [], trips, peoplePhotos, curatedRibbon=false,curatedArchive=false }: { adventures?:import("@/lib/public-trips/adventures").AdventureTrip[]; places?:PublicPlace[]; scrapbookMedia?: ScrapbookFrame[]; trips: TripArchiveEntry[]; peoplePhotos?:PeoplePhoto[];curatedRibbon?:boolean;curatedArchive?:boolean }) {
   const lenis = useLenis();
+  const { catalog } = usePublicCatalog();
+  const featuredAdventures = withAdventureCatalog(adventures, catalog).slice(0, 1).map(trip => ({...trip, moments:trip.moments.slice(0, 4)}));
   useEffect(() => {
     const alignHash = () => {
       const id = ["#expeditions", "#on-the-road"].includes(location.hash) ? "memories" : location.hash.slice(1);
@@ -141,7 +146,7 @@ export default function LivingWorld({ places=[], scrapbookMedia = [], trips, peo
       }}
     >
       <PublicPageReady />
-      <WorldNavigation showPeople={!!peoplePhotos?.length} showRibbon={scrapbookMedia.length>0} />
+      <WorldNavigation showAdventures={featuredAdventures.length > 0} showPeople={!!peoplePhotos?.length} showRibbon={scrapbookMedia.length>0} />
       <WorldMotion>
         <Deferred
           id="observatory"
@@ -152,6 +157,7 @@ export default function LivingWorld({ places=[], scrapbookMedia = [], trips, peo
           title="Life, collected"
         ><TravelScrapbook media={scrapbookMedia} curated={curatedRibbon} /></Deferred>}
         {(!!peoplePhotos?.length)&&<Deferred id="people" title="The people along the way"><PeopleMoments photos={peoplePhotos} /></Deferred>}
+        {featuredAdventures.length > 0 && <Deferred id="adventures" title="Adventures"><Adventures trips={featuredAdventures} preview/></Deferred>}
         <Deferred id="memories" title="The Trip Archive"><TripArchive trips={trips} curated={curatedArchive} /></Deferred>
         <Suspense fallback={null}><PublishedMedia /></Suspense>
         <Deferred id="beyond" title="The Beyond" component={Beyond} />

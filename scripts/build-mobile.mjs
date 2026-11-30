@@ -144,6 +144,11 @@ await fs.copyFile(
   path.join(output, "index.html"),
   path.join(output, "offline.html"),
 );
+const videoCovers = path.join(output, "images/world");
+await fs.mkdir(videoCovers, { recursive: true });
+for (const file of ["mountains-small.webp", "space-small.webp", "ocean-small.webp", "LICENSES.txt"]) {
+  await fs.copyFile(path.join("public/images/world", file), path.join(videoCovers, file));
+}
 await fs.cp("public/finance", path.join(output, "finance"), {
   recursive: true,
 });

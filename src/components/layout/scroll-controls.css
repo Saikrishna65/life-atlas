@@ -1,0 +1,32 @@
+@media (max-width: 760px), (pointer: coarse) {
+  .atlas-private-shell:has(.atlas-home-bar, .video-masthead) {
+    overflow-x: clip;
+  }
+  .atlas-home-bar, .video-web .video-masthead {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    padding-block: max(12px, env(safe-area-inset-top)) 12px;
+  }
+  .atlas-home-bar { background: var(--color-surface, #141414); }
+  .video-web .video-masthead { background: var(--vw-bg); }
+  [data-scroll-edge] {
+    transition: translate 180ms ease-out, visibility 0s;
+  }
+  body[data-scroll-controls-hidden] [data-scroll-edge] {
+    visibility: hidden;
+    pointer-events: none;
+    transition: translate 180ms ease-in, visibility 0s 180ms;
+  }
+  body[data-scroll-controls-hidden] [data-scroll-edge="top"] {
+    translate: 0 -100%;
+  }
+  body[data-scroll-controls-hidden] [data-scroll-edge="bottom"] {
+    translate: 0 calc(100% + var(--scroll-clearance, 32px) + env(safe-area-inset-bottom));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-scroll-edge], body[data-scroll-controls-hidden] [data-scroll-edge] {
+    transition: none;
+  }
+}

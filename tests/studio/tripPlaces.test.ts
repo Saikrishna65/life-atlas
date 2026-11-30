@@ -24,3 +24,47 @@ test('concurrent place additions preserve both groups instead of replacing each 
 test('adding place media preserves the previous public gallery and updates existing metadata by ID',()=>{
  const old={id:'old',url:'https://media.example.com/old.jpg'},updated={...media,place:'Lake'};const merged=mergeTripPublication([old,media],[updated],true);assert.deepEqual(merged,[old,updated]);assert.deepEqual(mergeTripPublication([old],[media],false),[media]);assert.throws(()=>mergeTripPublication([],Array.from({length:251},(_,i)=>({id:String(i)})),true),/PUBLIC_MEDIA_LIMIT/);
 });
+
+test('an Adventure tag survives upload, retry and reopening the trip, and can be removed without reupload', async () => {
+ const {setPlaceAdventure} = await import('../../src/lib/studio/trip-places');
+ const {adventureTrip} = await import('../../src/lib/public-trips/adventures');
+ const trip = await savePastTrip({title:'Kayaking',destination:'Lake',startDate:'',endDate:''});
+ const place = (await addTripPlace(trip.id,'Lake')).websitePlaces![0];
+ await addPlaceFiles(trip.id, place.id, [file('picked')]);
+ await setPlaceAdventure(trip.id, place.id, 'picked','files',true);
+ await addPlaceFiles(trip.id, place.id, [file('picked')]);
+ await rememberPlacePublication(trip.id, place.id,'picked',media);
+ await rememberPlacePublication(trip.id, place.id,'picked',media);
+ const saved = (await getTrip(trip.id))!;
+ const payload = websitePayload(saved,[],[],{memoryIds:[],publicMedia:saved.websitePlaces![0].publishedMedia});
+ assert.equal(adventureTrip('lake','Kayaking',{media:payload.publicMedia})?.moments[0].id,media.id);
+ const cleared = await setPlaceAdventure(trip.id,place.id,media.id,'publishedMedia',false);
+ const edit = websitePayload(cleared,[],[],{memoryIds:[],publicMedia:cleared.websitePlaces![0].publishedMedia});
+ assert.equal(adventureTrip('lake','Kayaking',{media:mergeTripPublication(payload.publicMedia,edit.publicMedia,true)}),null);
+ const older = {...payload.publicMedia[0]};delete older.adventure;
+ assert.equal(adventureTrip('lake','Kayaking',{media:mergeTripPublication(payload.publicMedia,[older],false)})?.moments.length,1);
+});
+
+test('Adventures resolves only tagged or explicitly selected public media belonging to the same trip', async () => {
+ const {adventureTrip} = await import('../../src/lib/public-trips/adventures');
+ const film = {id:'film',url:'https://cdn.example/river.mp4',kind:'video',place:'River',adventure:true};
+ const photo = {id:'photo',url:'https://cdn.example/bank.jpg'};
+ const choice = {id:'photo-photo',tripSlug:'river',title:'River',kind:'photo' as const,src:photo.url};
+ const publication = {media:[film,{...film,id:'unmarked',url:'https://cdn.example/untagged.mp4',adventure:false},
+  {...film,id:'bad',url:'https://cdn.example/encrypted/secret.mp4'}]};
+ const trip = adventureTrip('river','River',publication,[choice,{...choice,id:'stale',src:'https://cdn.example/deleted.jpg'}],[photo]);
+ assert.deepEqual(trip?.moments.map(item=>item.id), ['photo-photo','film']);
+ assert.equal(adventureTrip('other','Other',{},[choice],[photo]),null);
+});
+
+test('an explicitly shared public catalog groups tagged photos and videos under their own trips', async () => {
+ const {withAdventureCatalog} = await import('../../src/lib/public-trips/adventures');
+ const catalog = {format:'life-atlas-public-media' as const,version:1 as const,updatedAt:media.publishedAt,revision:'1',items:[
+  {...media,collection:'Canyon',tags:['Adventure']},
+  {...media,id:'film',url:'https://media.example.com/film.mp4',mimeType:'video/mp4',collection:'Coast',tags:['adventure']},
+  {...media,id:'unset',collection:'Canyon',tags:[]},
+ ]};
+ const groups = withAdventureCatalog([],catalog);
+ assert.deepEqual(groups.map(group=>[group.title,group.moments.length,group.moments[0].kind]),[['Canyon',1,'photo'],['Coast',1,'video']]);
+ assert.equal(groups[0].href,undefined);
+});

@@ -1,4 +1,5 @@
 const messages: Record<string, string> = {
+  ADVENTURE_TRIP_REQUIRED: "Enter the trip name to include this file in Adventures.",
   RECOVERY_FILE_NOT_MEDIA:
     "Recovery keys are not media. Keep your recovery file separate; Atlas will not upload it.",
   RECOVERY_APPROVAL_REQUIRED:

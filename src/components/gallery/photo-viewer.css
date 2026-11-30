@@ -933,3 +933,13 @@
     opacity: 1;
   }
 }
+
+.pv-private-backup { padding-block: 0 16px; border-bottom: 1px solid #e0e5e1; }
+.pv-private-backup h3 { margin: 0; font-size: 15px; }
+.pv-private-backup p { margin: 5px 0; font-size: 14px; }
+.pv-private-backup > div { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.pv-info-panel .pv-private-backup :is(button, a) {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: auto; height: auto; min-height: 44px; padding: 6px 12px;
+  border-radius: 12px; font-size: 14px;
+}

@@ -1440,6 +1440,8 @@ export default function CloudStorage() {
                 <a href={websiteUrl} target="_blank" rel="noreferrer">
                   Open published website <ArrowUpRight size={16} />
                 </a>
+                {catalog?.items.some(item => item.collection.trim() && item.tags.some(tag => tag.toLowerCase() === "adventure")) &&
+                  <a href={new URL("/adventures?" + new URLSearchParams({atlasCatalog:catalogUrl}),websiteUrl).href} target="_blank" rel="noreferrer">Open Adventures <ArrowUpRight size={16}/></a>}
                 <button
                   onClick={() =>
                     void run("Copy website link", () =>
@@ -1661,6 +1663,10 @@ export default function CloudStorage() {
               e.preventDefault();
               const data = new FormData(e.currentTarget);
               void run("Publish public catalog", async () => {
+                const tags = String(data.get("tags") || "").split(",").map(tag => tag.trim()).filter(Boolean);
+                if (data.get("adventure") && !tags.some(tag => tag.toLowerCase() === "adventure")) tags.push("adventure");
+                if (tags.some(tag => tag.toLowerCase() === "adventure") && !String(data.get("collection") || "").trim())
+                  throw Error("ADVENTURE_TRIP_REQUIRED");
                 const result = await systemAction(() =>
                   R2.publishMedia({
                     transferId: publishing.id,
@@ -1668,10 +1674,7 @@ export default function CloudStorage() {
                     description: String(data.get("description")),
                     category: String(data.get("category")) as MediaPlacement,
                     collection: String(data.get("collection")),
-                    tags: String(data.get("tags"))
-                      .split(",")
-                      .map((s) => s.trim())
-                      .filter(Boolean),
+                    tags,
                     acknowledgeMetadata: data.get("approve") === "on",
                   }),
                 );
@@ -1734,6 +1737,7 @@ export default function CloudStorage() {
                 <input name="tags" placeholder="mountains, morning" />
               </label>
             </div>
+            <label><input name="adventure" type="checkbox" /> Include in Adventures under this trip or collection</label>
             <p className="r2-public-warning">
               The file, title, description, collection, tags, type, size and
               publication date become public. EXIF/location metadata remains in

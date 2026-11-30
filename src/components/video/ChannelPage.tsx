@@ -1,6 +1,6 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- Provider avatars are small public thumbnails. */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowLeft } from "lucide-react";
 import { appServiceUrl } from "@/lib/appNetwork";
 import { readChannel, type VideoChannel } from "@/lib/video/channel";
@@ -34,14 +34,17 @@ export default function ChannelPage({ id, name, active, onBack, onOpen }: { id: 
     if (active && !started.current) { started.current = true; void load(); }
   }, [active, load]);
   useEffect(() => () => { request.current?.abort(); request.current = null; started.current = false; }, []);
-  useEffect(() => {
-    const frame = active && !wasActive.current ? requestAnimationFrame(() => window.scrollTo(0, scroll.current)) : 0;
+  useLayoutEffect(() => {
+    if (active && !wasActive.current) window.scrollTo(0, scroll.current);
     wasActive.current = active;
     const remember = () => { scroll.current = window.scrollY; };
     if (active) window.addEventListener("scroll", remember, { passive: true });
-    return () => { cancelAnimationFrame(frame); window.removeEventListener("scroll", remember); };
+    return () => { window.removeEventListener("scroll", remember); };
   }, [active]);
-  const open = useCallback((video: VideoResult) => onOpen(video, videos), [onOpen, videos]);
+  const open = useCallback((video: VideoResult) => {
+    scroll.current = window.scrollY;
+    onOpen(video, videos);
+  }, [onOpen, videos]);
   return <section hidden={!active} className="video-channel-page" aria-label="Channel page">
     <button className="video-channel-back" onClick={onBack}><ArrowLeft size={17}/>Back to videos</button>
     <header className="video-channel-header">{channel?.avatar && <img src={channel.avatar} alt="" referrerPolicy="no-referrer" onError={(event) => { event.currentTarget.style.display = "none"; }}/>}<div><span className="video-eyebrow">CHANNEL</span><h1>{channel?.title || name || "Channel"}</h1>{channel?.description && <details><summary>About this channel</summary><p>{channel.description}</p></details>}</div></header>

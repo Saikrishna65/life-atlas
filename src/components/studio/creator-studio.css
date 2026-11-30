@@ -113,3 +113,7 @@
 @media(hover:hover) and (prefers-reduced-motion:no-preference){.cs-journey-card:hover{transform:translateY(-3px)}.cs-cover-option:hover{border-color:#73936d}.cs-primary:hover{background:#2a523a}}
 @media(max-width:800px){.cs-cover-layout{grid-template-columns:1fr}.cs-cover-preview{aspect-ratio:16/10}.cs-cover-grid{grid-template-columns:repeat(4,minmax(0,1fr));max-height:300px}.cs-cover-option{height:94px}.cs-studio-numbers>div{display:block}.cs-studio-numbers span{display:block;margin-top:4px}}
 @media(max-width:600px){.creator-studio{padding-inline:16px}.cs-title{padding:26px 22px;grid-template-columns:1fr}.cs-title-art{display:none}.cs-title h1{font-size:46px}.cs-title-copy>p{font-size:12px}.cs-studio-numbers{justify-content:space-between;gap:12px}.cs-studio-numbers strong{font-size:28px}.cs-studio-numbers span{font-size:9px}.cs-cover-editor,.cs-trip-places{padding:18px}.cs-cover-heading{flex-direction:column;gap:12px}.cs-cover-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.cs-cover-preview-title>strong{font-size:26px}.cs-journey-card{flex-basis:190px}.cs-workflow{gap:6px}.cs-workflow :is(button,a){padding:8px 10px}.cs-selected-heading h3{font-size:28px}}
+
+.cs-place-media .cs-adventure-tag { display: inline-flex; align-items: center; gap: .45rem; min-height: 44px; font-size: .85rem; cursor: pointer; }
+.cs-place-media .cs-adventure-tag input { width: 16px; height: 16px; accent-color: #355844; }
+.cs-place-media > div { flex-wrap: wrap; }

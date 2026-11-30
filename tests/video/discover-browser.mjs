@@ -47,6 +47,7 @@ try {
   await page.getByRole('complementary',{name:'More from this topic'}).waitFor();
   await page.getByRole('button',{name:'Close video'}).click();await page.waitForFunction(y=>Math.abs(scrollY-y)<3,position);
   if(await discover.locator('.video-pagination').count()) await discover.locator('.video-pagination').scrollIntoViewIfNeeded();await page.waitForFunction(()=>document.querySelectorAll('.video-discover-feed .video-result').length===23);
+  await page.evaluate(() => scrollBy(0, -12));
   await nav.getByRole('button',{name:'Search',exact:true}).click();
   const input=page.getByRole('combobox');await input.fill('my private query');await input.press('Enter');
   await page.getByRole('heading',{name:'my private query',exact:true}).waitFor();

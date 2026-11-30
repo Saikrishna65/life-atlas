@@ -1,8 +1,8 @@
 "use client";
 import { useEffect, useRef } from "react";
 import { ArrowUpLeft, Search } from "lucide-react";
-interface Props { id: string; items: string[]; active: number; onActive(index: number): void; onChoose(value: string): void; onFill(value: string): void; }
-export default function SearchSuggestions({ id, items, active, onActive, onChoose, onFill }: Props) {
+interface Props { fromResults: boolean; id: string; items: string[]; active: number; onActive(index: number): void; onChoose(value: string): void; onFill(value: string): void; }
+export default function SearchSuggestions({ fromResults, id, items, active, onActive, onChoose, onFill }: Props) {
   const scroll = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const container = scroll.current;
@@ -26,6 +26,6 @@ export default function SearchSuggestions({ id, items, active, onActive, onChoos
         </div>
       </div>
     </div>
-    <div className="video-completion-source">Suggestions from YouTube</div>
+    <div className="video-completion-source">{fromResults ? "From these results" : "Suggestions from YouTube"}</div>
   </div>;
 }

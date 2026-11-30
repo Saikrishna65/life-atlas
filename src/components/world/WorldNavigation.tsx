@@ -12,11 +12,12 @@ export const chapters = [
   ["observatory", "The Observatory"],
   ["collected-moments", "Life, collected"],
   ["people", "People & moments"],
+  ["adventures", "Adventures"],
   ["memories", "The Trip Archive"],
   ["beyond", "The Beyond"],
 ];
-export default function WorldNavigation({showPeople=true,showRibbon=true}:{showPeople?:boolean;showRibbon?:boolean}={}) {
-  const chapterList=useMemo(()=>chapters.filter(([id])=>(id!=="people"||showPeople)&&(id!=="collected-moments"||showRibbon)),[showPeople,showRibbon]);
+export default function WorldNavigation({showAdventures=false,showPeople=true,showRibbon=true}:{showAdventures?:boolean;showPeople?:boolean;showRibbon?:boolean}={}) {
+  const chapterList=useMemo(()=>chapters.filter(([id])=>(id!=="adventures"||showAdventures)&&(id!=="people"||showPeople)&&(id!=="collected-moments"||showRibbon)),[showAdventures,showPeople,showRibbon]);
   const publicLoading=usePublicLoading();
   const [active, setActive] = useState("observatory");
   const [visible, setVisible] = useState(false);
@@ -128,6 +129,7 @@ export default function WorldNavigation({showPeople=true,showRibbon=true}:{showP
                 <ArrowUpRight size={20} />
               </button>
             ))}
+            {!showAdventures && <Link href="/adventures" onClick={() => setOpen(false)}>Adventures <ArrowUpRight size={18}/></Link>}
             <p>Take the long way. There’s no wrong turn.</p>
           </div>
         </Modal>
@@ -153,7 +155,7 @@ export default function WorldNavigation({showPeople=true,showRibbon=true}:{showP
             />
           ))}
         </div>
-        <span>{String(chapters.length + 1).padStart(2, "0")}</span>
+        <span>{String(chapterList.length + 1).padStart(2, "0")}</span>
       </aside>
     </>
   );

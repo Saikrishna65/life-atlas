@@ -1,6 +1,21 @@
 "use client";
 import { useEffect, useLayoutEffect, useState, type RefObject } from "react";
 import { containRect, galleryTarget, sharedImageFrames } from "./viewer-motion";
+
+async function decodeForTransition(image: HTMLImageElement, limitMs: number) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      image.decode().then(() => true, () => false),
+      new Promise<boolean>((resolve) => {
+        timer = setTimeout(() => resolve(false), limitMs);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function source(id: string) {
   const rect = galleryTarget(id);
   const tile = [
@@ -66,9 +81,8 @@ class SharedViewerTransition {
   };
   interact = () => {
     if (this.stage?.closest("dialog")?.dataset.pvShared) return;
-    // A new gesture takes priority over the final bitmap dissolve, not the live poster.
-    this.layers.forEach((layer) => layer.remove());
-    this.layers = [];
+    // A gesture takes priority over a transition still waiting for a decoded image.
+    this.cancel();
   };
   async run(
     opening: boolean,
@@ -84,21 +98,8 @@ class SharedViewerTransition {
     // Animate the decoded original itself. Using the SDR grid JPEG here and swapping
     // to a differently decoded/HDR original at the end caused a visible blink.
     if (opening && (!live.complete || !live.naturalWidth)) {
-      const pending = document.createElement("p");
-      pending.className = "pv-decoding-state";
-      pending.setAttribute("role", "status");
-      pending.textContent = "Opening photo…";
-      dialog.append(pending);
-      this.layers.push(pending);
-      try {
-        await live.decode();
-      } catch {
-        if (epoch === this.epoch) this.cancel();
-        return;
-      } finally {
-        pending.remove();
-      }
-      if (epoch !== this.epoch || !live.isConnected) return;
+      const decoded = await decodeForTransition(live, 650);
+      if (!decoded || epoch !== this.epoch || !live.isConnected) return;
     }
     const src = live.currentSrc || live.src;
     const dimensions = live.naturalWidth
@@ -134,16 +135,13 @@ class SharedViewerTransition {
     // Keep the real viewer visible while preparing a close; opening still shows the grid.
     dialog.dataset.pvShared = opening ? "opening" : "preparing-close";
     if (opening) node.style.visibility = "hidden";
-    try {
-      await image.decode();
-    } catch {
-      if (epoch === this.epoch) {
-        this.cancel();
-        if (!opening) done();
-      }
+    const decoded = await decodeForTransition(image, opening ? 220 : 140);
+    if (epoch !== this.epoch) return;
+    if (!decoded) {
+      this.cancel();
+      if (!opening) done();
       return;
     }
-    if (epoch !== this.epoch) return;
     const baseAlpha = opening
       ? 0
       : Math.max(
@@ -234,7 +232,8 @@ class SharedViewerTransition {
     this.frame = requestAnimationFrame(ready);
   };
   close = (id: string, done: () => void) => {
-    if (this.reduced() || !this.photo()) return false;
+    const live = this.photo();
+    if (this.reduced() || !live) return false;
     const dialog = this.stage?.closest("dialog");
     if (dialog?.dataset.pvShared === "opening") {
       if (
@@ -257,8 +256,15 @@ class SharedViewerTransition {
       }
       return true;
     }
+    if (!live.complete || !live.naturalWidth) {
+      this.cancel();
+      return false;
+    }
     const target = source(id);
-    if (!target) return false;
+    if (!target) {
+      this.cancel();
+      return false;
+    }
     void this.run(false, target, done);
     return true;
   };

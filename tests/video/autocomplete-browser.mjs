@@ -13,11 +13,13 @@ const server=createServer(async(req,res)=>{
   assert.equal(req.method,'POST');let body='';for await(const chunk of req)body+=chunk;
   const {query}=JSON.parse(body);res.setHeader('content-type','application/json');
   if(req.url==='/api/video/search'){
-   searches.push(query);res.end(JSON.stringify({videos:[]}));return;
+   searches.push(query);
+   if(query==='slow search')await new Promise(resolve=>setTimeout(resolve,1400));
+   res.end(JSON.stringify({videos:[{id:'dQw4w9WgXcQ',title:'Wildlife in nature',channel:'Wildlife films'}]}));return;
   }
   completions.push(query);
   if(query==='old')await new Promise(resolve=>setTimeout(resolve,900));
-  if(query==='offline'){res.statusCode=503;res.end('{}');return;}
+  if(query==='offline'||query==='wildlife'){res.statusCode=503;res.end('{}');return;}
   res.end(JSON.stringify({suggestions:query==='nature'?['nature documentary','nature sounds','nature photography','nature rain sounds','nature videos']:[query+' ideas',query+' videos']}));return;
  }
  res.setHeader('content-type','text/html');res.end(`<meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}*{box-sizing:border-box}${css}</style><div id="root"></div><script>${js.replaceAll('</script','<\\/script')}</script>`);
@@ -26,7 +28,7 @@ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const url=`http://127.0.0.1:${server.address().port}/video`;
 let browser;
 try{
- browser=await chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});
+ browser=await chromium.launch({executablePath:process.env.VIDEO_CHROMIUM || '/usr/bin/chromium',args:['--no-sandbox']});
  for(const width of [390,1280]){
   const page=await browser.newPage({viewport:{width,height:900},reducedMotion:'reduce',hasTouch:width===390,isMobile:width===390}),errors=[];
   page.on('pageerror',error=>errors.push(error.message));
@@ -48,6 +50,23 @@ try{
   await input.press('Enter');
   await page.getByRole('heading',{name:'nature documentary',exact:true}).waitFor();
   assert.equal(searches.at(-1),'nature documentary');assert.equal(await input.count(),0,'Submitting search collapses the dock');
+  const edit=page.getByRole('button',{name:'Edit search'});
+  await edit.click();
+  await input.fill('wildlife');
+  await page.getByRole('option',{name:'Wildlife films',exact:true}).waitFor();
+  await page.getByText('From these results',{exact:true}).waitFor();
+  await clear.click();
+  await page.getByRole('button',{name:'Wildlife in nature'}).waitFor();
+  await input.fill('slow search');await input.press('Enter');
+  await page.getByRole('button',{name:'Cancel search'}).waitFor();
+  await edit.click();await input.fill('nature');
+  const match=page.getByRole('option',{name:'nature documentary',exact:true});
+  await match.waitFor();
+  const header=await page.locator('.video-query-heading .video-search').boundingBox();
+  const list=await page.getByRole('listbox').boundingBox();
+  assert.ok(list.y>=header.y+header.height && list.y+list.height<=900);
+  if(width===390)await match.tap();else await match.click();
+  await page.getByRole('heading',{name:'nature documentary',exact:true}).waitFor();
   await clearSearch();await typeQuery('nature');await page.getByRole('option',{name:'nature sounds',exact:true}).waitFor();
   const beforeFill=searches.length;
   const fill=page.getByRole('button',{name:'Fill search with nature sounds',exact:true});
@@ -71,11 +90,11 @@ try{
   await input.dispatchEvent('compositionstart');await typeQuery('compose');await page.waitForTimeout(350);
   assert.equal(completions.length,beforeComposition,'IME composition does not send fragments');
   await input.dispatchEvent('compositionend');await page.getByRole('option',{name:'compose ideas',exact:true}).waitFor();
-  await page.getByRole('heading',{name:/Something.*worth your time/}).click();assert.equal(await input.getAttribute('aria-expanded'),'false');
+  await page.getByRole('button',{name:'Browse videos',exact:true}).click();assert.equal(await input.getAttribute('aria-expanded'),'false');
   await typeQuery('offline');await page.waitForResponse(response=>response.url().endsWith('/api/video/suggestions')&&response.status()===503);
   assert.equal(await page.getByRole('listbox').count(),0);await input.press('Enter');
   await page.getByRole('heading',{name:'offline',exact:true}).waitFor();assert.equal(searches.at(-1),'offline','Ordinary search works when suggestions fail');
-  await clearSearch();const beforeURL=completions.length;await typeQuery('https://youtu.be/dQw4w9WgXcQ');await page.waitForTimeout(350);
+  await page.getByRole('button',{name:'Browse videos',exact:true}).click();const beforeURL=completions.length;await typeQuery('https://youtu.be/dQw4w9WgXcQ');await page.waitForTimeout(350);
   assert.equal(completions.length,beforeURL,'A pasted link is never sent for completion');
   await clearSearch();await typeQuery('nature');await page.getByRole('option',{name:'nature sounds',exact:true}).waitFor();
   const popup=await page.locator('.video-completion-panel').boundingBox(),form=await page.locator('.video-search').boundingBox();

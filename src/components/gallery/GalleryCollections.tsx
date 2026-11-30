@@ -34,50 +34,6 @@ export default function GalleryCollections({
 }) {
   return (
     <section className="gc-home" aria-label="Your collections">
-      <p className="gc-plain-intro">Albums, people and places.</p>
-      <div className="gsmart-shortcuts" aria-label="Smart collections">
-        <button onClick={() => onSmart("albums")}>
-          <Images />
-          <strong>My albums</strong>
-          <small>Collections you create</small>
-        </button>
-        <button onClick={onFavorites}>
-          <Star />
-          <strong>Favourites</strong>
-          <small>Your saved favourites</small>
-        </button>
-        <button onClick={() => onSmart("similar")}>
-          <Images />
-          <strong>Similar photos</strong>
-          <small>Find your favorite shot</small>
-        </button>
-        <button onClick={() => onSmart("people")}>
-          <Users />
-          <strong>People</strong>
-          <small>Names you confirm</small>
-        </button>
-        <button onClick={() => onSmart("memories")}>
-          <Heart />
-          <strong>Albums & memories</strong>
-          <small>A little look back</small>
-        </button>
-      </div>
-      <button
-        className="gc-location"
-        onClick={onPlaces}
-        aria-label="Places organizer"
-      >
-        <span className="gc-location-art">
-          <MapPin size={45} />
-          <i />
-          <i />
-        </span>
-        <span>
-          <strong>Places</strong>
-          <p>See photos grouped by where you took them.</p>
-        </span>
-        <ArrowUpRight />
-      </button>
       <div className="gc-section-title">
         <h2>On your phone</h2>
         <span>{albums.length} albums</span>
@@ -105,6 +61,44 @@ export default function GalleryCollections({
           Your accessible albums appear here after you allow photo access.
         </p>
       )}
+      <div className="gsmart-shortcuts" aria-label="Smart collections">
+        <button onClick={() => onSmart("albums")}>
+          <Images />
+          <strong>My albums</strong>
+        </button>
+        <button onClick={onFavorites}>
+          <Star />
+          <strong>Favourites</strong>
+        </button>
+        <button onClick={() => onSmart("similar")}>
+          <Images />
+          <strong>Similar photos</strong>
+        </button>
+        <button onClick={() => onSmart("people")}>
+          <Users />
+          <strong>People</strong>
+        </button>
+        <button onClick={() => onSmart("memories")}>
+          <Heart />
+          <strong>Albums & memories</strong>
+        </button>
+      </div>
+      <button
+        className="gc-location"
+        onClick={onPlaces}
+        aria-label="Places organizer"
+      >
+        <span className="gc-location-art">
+          <MapPin size={45} />
+          <i />
+          <i />
+        </span>
+        <span>
+          <strong>Places</strong>
+          <p>See photos grouped by where you took them.</p>
+        </span>
+        <ArrowUpRight />
+      </button>
       <div className="gc-section-title">
         <h2>Your journeys</h2>
         <Link href="/secret/studio">Create a trip ↗</Link>

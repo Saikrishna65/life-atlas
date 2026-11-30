@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { appServiceUrl } from "@/lib/appNetwork";
 import { appendVideoPage, readVideoPage } from "@/lib/video/pagination";
 import type { VideoResult } from "@/lib/video/search";
@@ -33,13 +33,13 @@ export default function DiscoverFeed({ active, onOpen, onChannel }: { active: bo
   useEffect(() => {
     return () => request.current?.abort();
   }, []);
-  useEffect(() => {
-    const frame = active && !wasActive.current ? requestAnimationFrame(() => window.scrollTo(0, scroll.current)) : 0;
+  useLayoutEffect(() => {
+    if (active && !wasActive.current) window.scrollTo(0, scroll.current);
     wasActive.current = active;
-    if (!active) return () => cancelAnimationFrame(frame);
+    if (!active) return;
     const remember = () => { scroll.current = window.scrollY; };
     window.addEventListener("scroll", remember, { passive: true });
-    return () => { cancelAnimationFrame(frame); window.removeEventListener("scroll", remember); };
+    return () => { window.removeEventListener("scroll", remember); };
   }, [active]);
   const load = useCallback(async () => {
     if (!topic) return;
@@ -74,7 +74,10 @@ export default function DiscoverFeed({ active, onOpen, onChannel }: { active: bo
     request.current?.abort(); request.current = null; reset(); setBusy(false); setVideos([]); setError("");
     loaded.current = ""; scroll.current = 0; saveTopic(next.id); window.scrollTo(0, 0);
   }
-  const open = useCallback((video: VideoResult) => onOpen(video, videos), [onOpen, videos]);
+  const open = useCallback((video: VideoResult) => {
+    scroll.current = window.scrollY;
+    onOpen(video, videos);
+  }, [onOpen, videos]);
   return <section hidden={!active} className="video-discover-feed" aria-label="Discover videos">
     <div className="video-results-header"><div><span className="video-eyebrow">YOUR TOPICS. NO WATCH HISTORY.</span><h1>Discover.</h1></div>{topic && <button className="video-topic-reset" onClick={() => {
       request.current?.abort(); request.current = null; reset(); loaded.current = ""; saveTopic(null); setVideos([]); setBusy(false); setError("");

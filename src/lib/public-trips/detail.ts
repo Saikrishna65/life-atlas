@@ -3,7 +3,7 @@ import { publishedRoute, validPoint, type RoutePoint, type RouteStop } from "./r
 
 export interface DetailMedia {
   id: string; url: string; poster?: string; kind: "photo" | "video";
-  place: string; category: string; caption?: string;
+  place: string; category: string; caption?: string; adventure?: boolean;
 }
 export interface DetailDay {
   id: string; day: number; title: string; place: string; description: string;

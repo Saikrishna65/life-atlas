@@ -28,7 +28,7 @@ export function useVideoSuggestions(value: string, enabled: boolean) {
         if (gate.current === generation && !request.signal.aborted)
           setResponse({ query, items: suggestionList(data?.suggestions) });
       } catch {
-        if (gate.current === generation && !request.signal.aborted) setResponse(null);
+        if (gate.current === generation) setResponse({ query, items: [] });
       } finally { clearTimeout(deadline); }
     }, 250);
     activeTimer.current = pending;
@@ -39,5 +39,6 @@ export function useVideoSuggestions(value: string, enabled: boolean) {
       if (activeTimer.current === pending) activeTimer.current = undefined;
     };
   }, [query]);
-  return { items: query && response?.query === query ? response.items : [], dismiss };
+  const settled = query !== null && response?.query === query;
+  return { items: settled ? response.items : [], empty: settled && !response.items.length, dismiss };
 }

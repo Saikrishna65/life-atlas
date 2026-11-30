@@ -28,6 +28,8 @@ export interface ConfigurationInput {
   publicBaseUrl: string;
 }
 export interface SelectedMedia {
+  /** Trip website selection, independent of cloud storage. */
+  adventure?: boolean;
   galleryId?: string;
   sourceStamp?: string;
   id: string;
@@ -119,6 +121,8 @@ export type MediaPlacement =
   | "music-artwork"
   | "atlas-visual";
 export interface PublishedMedia {
+  /** Trip website selection, independent of cloud storage. */
+  adventure?: boolean;
   metadataVersion?: 1;
   assetId?: string;
   placements?: {

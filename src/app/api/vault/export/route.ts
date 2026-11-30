@@ -62,7 +62,7 @@ export async function POST(request: Request) {
       );
     }
 
-    if(!Array.isArray(publicMedia)||publicMedia.length>250||publicMedia.some((item: {url?:unknown;poster?:unknown;kind?:unknown})=>!item||!['photo','video'].includes(String(item.kind))||typeof item.url!=='string'||!/^https:\/\//.test(item.url)||(item.poster&&!/^https:\/\//.test(String(item.poster)))))return NextResponse.json({error:'Choose valid public media URLs.'},{status:400});
+    if(!Array.isArray(publicMedia)||publicMedia.length>250||publicMedia.some((item: {url?:unknown;poster?:unknown;kind?:unknown;adventure?:unknown})=>!item||(item.adventure!==undefined&&typeof item.adventure!=='boolean')||!['photo','video'].includes(String(item.kind))||typeof item.url!=='string'||!/^https:\/\//.test(item.url)||(item.poster&&!/^https:\/\//.test(String(item.poster)))))return NextResponse.json({error:'Choose valid public media URLs.'},{status:400});
     if(!Array.isArray(places)||places.length>200||places.some(pl=>pl&&typeof pl==='object'&&((pl.locationVisibility!==undefined&&!['exact','approximate','hidden'].includes(pl.locationVisibility))||(pl.id!==undefined&&(typeof pl.id!=='string'||!/^[-a-zA-Z0-9_]{1,80}$/.test(pl.id)))||((pl.latitude!==undefined||pl.longitude!==undefined)&&(!Number.isFinite(pl.latitude)||!Number.isFinite(pl.longitude)||Math.abs(pl.latitude)>90||Math.abs(pl.longitude)>180)))))return NextResponse.json({error:'Choose a valid trip map location.'},{status:400});
     if(globeLocation!==undefined&&(!globeLocation||!Number.isFinite(globeLocation.latitude)||!Number.isFinite(globeLocation.longitude)||Math.abs(globeLocation.latitude)>90||Math.abs(globeLocation.longitude)>180))return NextResponse.json({error:'Choose a valid trip globe location.'},{status:400});
     await ensureWebsiteSchema();
@@ -330,6 +330,7 @@ export async function POST(request: Request) {
       revalidatePath(`/trips/${trip.slug}`);
       revalidatePath("/timeline");
       revalidatePath("/photography");
+      revalidatePath("/adventures");
       revalidatePath("/explore");
       revalidatePath("/map");
       revalidatePath("/places");

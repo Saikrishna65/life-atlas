@@ -32,6 +32,7 @@ jobs:
           node --import tsx tests/finance/googleMessages.test.ts
       - name: Prepare Android project
         run: |
+          npm run build:mobile
           npx cap sync android
           sdkmanager 'platforms;android-34' 'build-tools;34.0.0'
       - name: Prepare new signing key
@@ -44,10 +45,10 @@ jobs:
       - name: Verify APK and encrypt signing backup
         run: |
           mkdir -p apk-download
-          cp android/app/build/outputs/apk/debug/app-debug.apk apk-download/atlas-finance-google-messages.apk
-          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose apk-download/atlas-finance-google-messages.apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk apk-download/atlas-current-preview.apk
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose apk-download/atlas-current-preview.apk
           openssl cms -encrypt -binary -aes-256-cbc -in "$HOME/.android/debug.keystore" -out apk-download/signing-key-backup.p7m -outform DER android/signing-backup-public.pem
-          sha256sum apk-download/atlas-finance-google-messages.apk > apk-download/SHA256SUMS.txt
+          sha256sum apk-download/atlas-current-preview.apk > apk-download/SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: atlas-apk-download

@@ -12,6 +12,7 @@ import "./observatory.css";
 const links = [
   ["/explore", "Discover"],
   ["/trips", "Journeys"],
+  ["/adventures", "Adventures"],
   ["/photography", "Frames & films"],
   ["/map", "The world"],
   ["/timeline", "Timeline"],

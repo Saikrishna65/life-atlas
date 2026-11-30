@@ -299,7 +299,8 @@ export default function AtlasLauncher() {
           href="/secret/atlas"
           aria-label="Open Atlas local assistant"
           className={`${styles.orb} ${orb.cls}`}
-          style={{ bottom: bottomOffset }}
+          data-scroll-edge={isSessionActive ? undefined : "bottom"}
+          style={{ bottom: bottomOffset, "--scroll-clearance": currentTrack ? "200px" : "110px" } as React.CSSProperties}
         >
           <span aria-hidden="true">✦</span>
           <small>{orb.label}</small>

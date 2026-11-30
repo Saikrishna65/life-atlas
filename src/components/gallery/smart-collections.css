@@ -467,6 +467,23 @@
   }
 }
 
+.gc-home .gsmart-shortcuts {
+  grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr));
+  margin-block: 20px;
+}
+.gc-home .gsmart-shortcuts button {
+  min-height: 48px;
+  padding: 9px 12px;
+  flex-direction: row;
+  align-items: center;
+  gap: 9px;
+  background: #f4f6f4;
+  border: 0;
+  border-radius: 12px;
+}
+.gc-home .gsmart-shortcuts :is(svg, strong) { margin: 0; }
+.gc-home .gsmart-shortcuts svg { flex-shrink: 0; width: 18px; height: 18px; }
+
 .gsmart-merge {
   padding: 14px 0;
   display: flex;

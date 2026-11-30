@@ -1,24 +1,22 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, BookOpen, ArrowUpRight, Compass, Music, Wallet, SlidersHorizontal } from "lucide-react";
+import { ArrowLeft, BookOpen, ArrowUpRight, Compass, Wallet, SlidersHorizontal } from "lucide-react";
 import { Capacitor } from "@capacitor/core";
 import { usePendingFinanceCount } from "@/lib/finance/usePendingFinanceCount";
 import MusicDashboardWidget from "@/components/music/MusicDashboardWidget";
 
+import { useScrollControls } from "@/components/layout/useScrollControls";
+
 export default function SecretDashboard() {
+  useScrollControls("home");
   const router = useRouter();
   const pendingFinance = usePendingFinanceCount();
-  const [isNative, setIsNative] = useState(false);
-
-  useEffect(() => {
-    setIsNative(Capacitor.isNativePlatform());
-  }, []);
+  const isNative = Capacitor.isNativePlatform();
 
   const handleBackToPublic = () => {
-    if (Capacitor.isNativePlatform()) {
+    if (isNative) {
       router.push("/secret");
     } else {
       router.push("/");
@@ -28,7 +26,7 @@ export default function SecretDashboard() {
   return (
     <div className="max-w-2xl mx-auto space-y-10 sm:space-y-12 animate-fade-in pt-2 sm:pt-4">
       {/* Quiet Top Navigation */}
-      <nav className="flex items-center justify-between border-b border-muted pb-4 sm:pb-5">
+      <nav data-scroll-edge="top" className="atlas-home-bar flex items-center justify-between border-b border-muted pb-4 sm:pb-5">
         {!isNative ? (
           <button
             onClick={handleBackToPublic}

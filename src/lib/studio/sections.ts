@@ -1,11 +1,11 @@
 export class StudioInputError extends Error {}
-export const SECTION_KEYS=['people','ribbon','hero','archive'] as const;
+export const SECTION_KEYS=['people','ribbon','hero','archive','adventures'] as const;
 export type SectionKey=typeof SECTION_KEYS[number];
 export interface SceneItem {id:string;kind:'photo'|'video'|'trip';src?:string;poster?:string;title:string;alt?:string;tripSlug?:string;}
 export interface SectionContent {mode:'automatic'|'curated';items:SceneItem[];}
 export interface SectionRecord {key:SectionKey;revision:number;content:SectionContent;}
-export const sectionNames:Record<SectionKey,string>={people:'People along the way',ribbon:'My life, collected',hero:'Hero trips',archive:'My roads & my stories'};
-export const sectionLimits:Record<SectionKey,number>={people:8,ribbon:32,hero:3,archive:100};
+export const sectionNames:Record<SectionKey,string>={people:'People along the way',ribbon:'My life, collected',hero:'Hero trips',archive:'My roads & my stories',adventures:'Adventures'};
+export const sectionLimits:Record<SectionKey,number>={people:8,ribbon:32,hero:3,archive:100,adventures:250};
 export function sectionKey(value:unknown):SectionKey {if(!SECTION_KEYS.includes(value as SectionKey))throw new StudioInputError('Choose a homepage section.');return value as SectionKey;}
 export function publicAsset(value:unknown):value is string {
  if(typeof value!=='string'||value.length>2500)return false;
@@ -24,6 +24,7 @@ export function validateSection(key:SectionKey,value:unknown):SectionContent {
   ids.add(item.id);
   if(['hero','archive'].includes(key)){if(item.kind!=='trip'||typeof item.tripSlug!=='string'||!/^[a-zA-Z0-9_-]{1,180}$/.test(item.tripSlug))throw new StudioInputError('Choose published trips for this section.');return {id:item.id,kind:'trip' as const,title:item.title,tripSlug:item.tripSlug};}
   if(!['photo','video'].includes(item.kind)||key==='people'&&item.kind!=='photo'||!publicAsset(item.src)||item.poster&&!publicAsset(item.poster))throw new StudioInputError('Choose public photos or videos; People along the way accepts photos only.');
+  if(key==='adventures' && (typeof item.tripSlug!=='string'||!/^[a-zA-Z0-9_-]{1,180}$/.test(item.tripSlug)))throw new StudioInputError('Choose media from a published trip.');
   if(sources.has(item.src))throw new StudioInputError("This photo or video is already selected.");sources.add(item.src);
   return {id:item.id,kind:item.kind,src:item.src,poster:item.poster,title:item.title,alt:typeof item.alt==='string'?item.alt.slice(0,240):undefined,tripSlug:typeof item.tripSlug==='string'?item.tripSlug.slice(0,180):undefined};
  });return {mode:'curated',items};

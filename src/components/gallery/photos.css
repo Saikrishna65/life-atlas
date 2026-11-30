@@ -470,141 +470,17 @@
 .pg-tile .pg-thumbnail {
   transition: transform 0.25s ease;
 }
-.pg-tile:hover .pg-thumbnail {
-  transform: scale(1.025);
+.private-gallery .pg-open:focus-visible {
+  outline-offset: -3px;
 }
 .pg-tile.is-selected {
   background: #dcece0;
   box-shadow: inset 0 0 0 3px #245d49;
 }
-.pg-tile.is-selected .pg-open {
-  inset: 6px;
-  width: calc(100% - 12px);
-  height: calc(100% - 12px);
+.pg-tile.is-selected .pg-thumbnail {
+  inset: 5px;
   overflow: hidden;
   border-radius: 5px;
-}
-.pg-tile-top {
-  top: 8px;
-  left: 8px;
-  right: 8px;
-  gap: 5px;
-}
-.private-gallery .pg-select,
-.private-gallery .pg-favorite {
-  border: 1px solid #ffffff65;
-  background: #15251b60;
-  backdrop-filter: none;
-  color: white;
-  border-radius: 50%;
-  width: 30px;
-  height: 30px;
-  min-height: 30px;
-  padding: 6px;
-}
-.pg-select > span {
-  border: 1.5px solid white;
-  width: 15px;
-  height: 15px;
-  border-radius: 50%;
-}
-.private-gallery .pg-select[aria-pressed="true"] {
-  background: #245d49;
-  color: white;
-}
-.pg-tile .pg-favorite,
-.pg-tile .pg-select {
-  opacity: 0;
-  transition: opacity 0.16s;
-}
-.pg-tile:is(:hover, :focus-within, .in-selection-mode) .pg-select,
-.pg-tile:is(:hover, :focus-within) .pg-favorite,
-.pg-tile .pg-favorite[aria-pressed="true"] {
-  opacity: 1;
-}
-.pg-kind {
-  margin-left: auto;
-  font-size: 10px;
-  background: #15251b60;
-  border-radius: 6px;
-  padding: 3px 6px;
-  gap: 4px;
-}
-.pg-kind:empty {
-  display: none;
-}
-.pg-favorite {
-  margin-left: 0;
-}
-.pg-tile-bottom {
-  left: 0;
-  right: 0;
-  bottom: 0;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  color: white;
-  opacity: 0;
-  padding: 20px 8px 7px;
-  background: linear-gradient(transparent, #15251b80);
-  font-size: 9px;
-  pointer-events: none;
-}
-.pg-tile-bottom > span {
-  flex: 1;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.pg-tile-bottom button {
-  pointer-events: auto;
-  background: transparent;
-  border: 0;
-  color: white;
-  width: 28px;
-  min-height: 28px;
-  height: 28px;
-  padding: 5px;
-}
-.pg-tile:is(:hover, :focus-within) .pg-tile-bottom {
-  opacity: 1;
-}
-.pg-selection {
-  position: fixed;
-  top: auto;
-  bottom: 28px;
-  left: calc(50% + 51px);
-  right: auto;
-  transform: translateX(-50%);
-  max-width: calc(100vw - 150px);
-  width: max-content;
-  z-index: 65;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 12px 16px;
-  border: 1px solid #32483c;
-  border-radius: 18px;
-  background: #1c2926;
-  color: white;
-  box-shadow: 0 15px 45px #10231a30;
-}
-.pg-selection strong {
-  font-size: 12px;
-  white-space: nowrap;
-  margin-right: 8px;
-}
-.private-gallery .pg-selection button {
-  color: white;
-  border: 0;
-  background: #ffffff15;
-  font-size: 11px;
-  padding: 9px 12px;
-  min-height: 40px;
-}
-.pg-selection button:last-child {
-  border-radius: 50%;
-  padding: 8px;
 }
 .pg-notice {
   background: #e9f3ec;
@@ -906,52 +782,6 @@ html:has(.private-gallery) {
   .pg-tile {
     border-radius: 5px;
   }
-  .pg-tile-top {
-    top: 5px;
-    left: 5px;
-    right: 5px;
-    gap: 3px;
-  }
-  .private-gallery .pg-select,
-  .private-gallery .pg-favorite {
-    width: 25px;
-    height: 25px;
-    min-height: 25px;
-    padding: 4px;
-  }
-  .pg-kind {
-    font-size: 9px;
-    padding: 2px 4px;
-  }
-  .pg-selection {
-    left: 12px;
-    right: 12px;
-    bottom: calc(87px + env(safe-area-inset-bottom));
-    max-width: none;
-    width: auto;
-    transform: none;
-    flex-wrap: wrap;
-    gap: 6px;
-    padding: 12px;
-    border-radius: 16px;
-  }
-  .pg-selection strong {
-    flex: 1 1 calc(100% - 42px);
-    min-height: 25px;
-  }
-  .private-gallery .pg-selection button {
-    min-height: 40px;
-    padding: 8px;
-    font-size: 11px;
-  }
-  .pg-selection > button:last-child {
-    position: absolute;
-    right: 8px;
-    top: 6px;
-    min-height: 32px;
-    width: 32px;
-    height: 32px;
-  }
   .pg-trip-filter {
     flex-wrap: wrap;
   }
@@ -1060,18 +890,6 @@ html:has(.private-gallery) {
   }
   .pg-tile {
     scroll-margin-top: calc(130px + env(safe-area-inset-top));
-  }
-  .pg-tile .pg-select {
-    opacity: 0;
-  }
-  .pg-tile:is(.in-selection-mode, :focus-within) .pg-select {
-    opacity: 1;
-  }
-  .pg-tile-bottom {
-    opacity: 0;
-  }
-  .pg-tile:focus-within .pg-tile-bottom {
-    opacity: 1;
   }
   .photo-library-viewer.world-modal .world-modal-inner {
     padding: calc(12px + env(safe-area-inset-top)) 12px

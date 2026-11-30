@@ -19,10 +19,10 @@ import {
   Check,
   Cloud,
   CloudUpload,
+  Ellipsis,
   Film,
   Heart,
   ImageIcon,
-  Info,
   RefreshCw,
   Search,
   ShieldCheck,
@@ -53,6 +53,7 @@ import type {
 } from "@/lib/gallery/types";
 import {
   deviceAsset,
+  deviceTransfer,
   cloudAsset,
   statusLabel,
   matchesStatus,
@@ -74,7 +75,8 @@ import { useGalleryBack } from "@/lib/gallery/navigation";
 import { cachedThumbnail } from "./GalleryThumbnail";
 import { gallerySearchIntent } from "@/lib/gallery/search-intent";
 import { shareDevice } from "@/lib/gallery/viewer-actions";
-import GalleryBackupBadge from "./GalleryBackupBadge";
+import { useScrollControls } from "@/components/layout/useScrollControls";
+import PhotoBackupDetails, { usePhotoBackup } from "./PhotoBackupDetails";
 import GalleryManagePanel from "./GalleryManagePanel";
 import GalleryAlbumPicker from "./GalleryAlbumPicker";
 import PhotoViewer from "./PhotoViewer";
@@ -169,6 +171,7 @@ export default function PhotoGallery() {
     [online, setOnline] = useState(true),
     [filtersOpen, setFiltersOpen] = useState(false),
     [selectionMode, setSelectionMode] = useState(false),
+    [selectionMore, setSelectionMore] = useState(false),
     [workspace, setWorkspace] = useState<"photos" | "organize" | "backup">(
       "photos",
     ),
@@ -197,8 +200,9 @@ export default function PhotoGallery() {
     };
   }, [supported, revision]);
   useGalleryBack(
-    assigning || !!detail || websiteControls || drawer,
+    selectionMore || assigning || !!detail || websiteControls || drawer,
     () => {
+      setSelectionMore(false);
       setAssigning(false);
       setDetail(undefined);
       setWebsiteControls(false);
@@ -263,6 +267,7 @@ export default function PhotoGallery() {
     seen: Set<string>;
     timer?: ReturnType<typeof setTimeout>;
   }>({ active: false, seen: new Set() });
+  const selecting = selectionMode || selected.length > 0;
   const browsing = workspace === "photos" || collectionOpen;
   const grid = useRef<HTMLDivElement>(null),
     sentinel = useRef<HTMLDivElement>(null),
@@ -300,6 +305,11 @@ export default function PhotoGallery() {
       /* Device gallery remains available if cloud credentials/Keystore are unavailable. */
     }
   }, [supported]);
+  const photoBackup = usePhotoBackup((source, copies) => {
+    setItems(current => current.map(item =>
+      item.id === source.id && mediaStamp(item) === mediaStamp(source) ? { ...item, copies } : item,
+    ));
+  }, reloadJobs);
   useEffect(() => {
     let alive = true;
     void galleryAssignments()
@@ -520,6 +530,10 @@ export default function PhotoGallery() {
       placeFilter,
       searchOpen,
     ]),
+  );
+  useScrollControls(
+    pageKey + workspace,
+    !!viewer || selecting || searchOpen || filtersOpen || !!detail || manageOpen || assigning,
   );
   const requestDevice = useCallback(
     async (next: string, append = false) => {
@@ -930,7 +944,7 @@ export default function PhotoGallery() {
     workspace !== "photos" ||
       collectionOpen ||
       searchOpen ||
-      selectionMode ||
+      selecting ||
       !!detail ||
       assigning ||
       intelligenceOpen ||
@@ -957,7 +971,7 @@ export default function PhotoGallery() {
         setDrawer(false);
         return;
       }
-      if (selectionMode) {
+      if (selecting) {
         setSelectionMode(false);
         setSelected([]);
         return;
@@ -1147,12 +1161,12 @@ export default function PhotoGallery() {
     <main
       className={`private-gallery${view === "places" ? " has-place-organizer" : ""}`}
     >
-      <header className="gw-header">
+      <header className="gw-header" data-scroll-edge="top">
         <div className="gw-heading">
           {!collectionOpen &&
             !smartMode &&
             workspace === "photos" &&
-            !selectionMode &&
+            !selecting &&
             !searchOpen && (
               <Link
                 href="/secret"
@@ -1167,7 +1181,7 @@ export default function PhotoGallery() {
               !collectionOpen &&
               !smartMode &&
               workspace === "photos" &&
-              !selectionMode &&
+              !selecting &&
               !searchOpen
             }
             className="gw-back"
@@ -1185,7 +1199,7 @@ export default function PhotoGallery() {
                 )
               )
                 return;
-              if (selectionMode) {
+              if (selecting) {
                 setSelectionMode(false);
                 setSelected([]);
                 return;
@@ -1227,7 +1241,7 @@ export default function PhotoGallery() {
             <ArrowLeft size={20} />
           </button>
           <h1>
-            {collectionOpen
+            {selecting ? `${selected.length} selected` : collectionOpen
               ? view === "curated"
                 ? curated?.title || "Collection"
                 : view === "places"
@@ -1274,14 +1288,14 @@ export default function PhotoGallery() {
             {view !== "cloud" && (
               <button
                 className="gw-select"
-                disabled={!assets.length}
-                aria-pressed={selectionMode}
+                disabled={!assets.length && !selecting}
+                aria-pressed={selecting}
                 onClick={() => {
-                  setSelectionMode(!selectionMode);
+                  setSelectionMode(!selecting);
                   setSelected([]);
                 }}
               >
-                {selectionMode ? "Done" : "Select"}
+                {selecting ? "Done" : "Select"}
               </button>
             )}
           </div>
@@ -1512,7 +1526,7 @@ export default function PhotoGallery() {
             )}
           </div>
         )}
-      <nav className="gw-navigation" aria-label="Gallery views">
+      <nav hidden={selected.length > 0} data-scroll-edge="bottom" className="gw-navigation" aria-label="Gallery views">
         {(["photos", "organize", "backup"] as const).map((section) => (
           <button
             key={section}
@@ -1661,11 +1675,9 @@ export default function PhotoGallery() {
           {!supported ? (
             <section className="pg-permission">
               <ShieldCheck size={34} />
-              <h2>My gallery lives on my phone.</h2>
+              <h2>Your phone photos</h2>
               <p>
-                Open Gallery in the Android app to browse accessible device
-                photos, check cloud copies and upload originals. A browser
-                cannot enumerate the phone’s media library.
+                Open Atlas Gallery on your Android phone to browse your photos and videos.
               </p>
               <Link href="/secret/studio">Open Creator Studio</Link>
             </section>
@@ -1673,16 +1685,16 @@ export default function PhotoGallery() {
             <>
               <div
                 className={`pg-access ${access.status === "full" && online ? "is-ready" : ""}`}
-                hidden={access.status === "full" && online}
+                hidden={(access.status === "full" && online) || (access.status === "denied" && view !== "cloud" && view !== "places")}
               >
                 <span>
                   <span className={`pg-dot ${online ? "" : "is-offline"}`} />
                   {!online
-                    ? "Offline · local originals remain available"
+                    ? "Offline · phone photos are available"
                     : access.status === "full"
                       ? "Full photo & video access"
                       : access.status === "limited"
-                        ? "Limited access · showing what Android allows"
+                        ? "Showing selected photos"
                         : "Photo & video access needed"}
                 </span>
                 <div>
@@ -1700,18 +1712,16 @@ export default function PhotoGallery() {
               ) : view !== "cloud" && access.status === "denied" ? (
                 <section className="pg-permission">
                   <ImageIcon size={36} />
-                  <h2>Let my memories in.</h2>
+                  <h2>Choose which photos to show</h2>
                   <p>
-                    Grant full access for all accessible photos and videos, or
-                    choose specific media. Nothing uploads just because it
-                    appears here.
+                    Show all your photos and videos, or pick the ones you want in Gallery.
                   </p>
                   <button
                     className="pg-primary"
                     disabled={busy}
                     onClick={() => void permission()}
                   >
-                    Choose photo access
+                    Choose photos
                   </button>
                 </section>
               ) : (
@@ -1974,21 +1984,15 @@ export default function PhotoGallery() {
                         )}
                     </div>
                   )}
-                  <div className="pg-count">
-                    <span>
-                      {assets.length} loaded{" "}
-                      {view === "cloud" ? "cloud files" : "moments"}{" "}
-                      {loading
-                        ? searchMode === "smart" && query.trim()
-                          ? "· Finding more matches…"
-                          : "· Loading…"
-                        : ""}
-                      {cached ? " · Cached cloud listing" : ""}
-                    </span>
-                  </div>
+                  {((loading && !assets.length) || cached) && (
+                    <p className="pg-count" role="status">
+                      {loading ? "Loading photos…" : "Showing saved cloud results"}
+                    </p>
+                  )}
                   <div
                     ref={grid}
                     className="pg-grid"
+                    data-loaded={assets.length}
                     data-density={columns}
                     style={{ height: layout.height }}
                   >
@@ -2005,7 +2009,7 @@ export default function PhotoGallery() {
                         }}
                       >
                         <h2>{day.label}</h2>
-                        {view !== "cloud" && (
+                        {selecting && view !== "cloud" && (
                           <button
                             aria-label={`Select photos from ${day.label}`}
                             aria-pressed={
@@ -2048,7 +2052,7 @@ export default function PhotoGallery() {
                         <article
                           key={asset.id}
                           data-media-id={asset.id}
-                          className={`pg-tile ${selected.includes(asset.id) ? "is-selected" : ""} ${selected.length || selectionMode ? "in-selection-mode" : ""}`}
+                          className={`pg-tile ${selected.includes(asset.id) ? "is-selected" : ""}`}
                           style={{
                             position: "absolute",
                             left: position.x,
@@ -2059,7 +2063,8 @@ export default function PhotoGallery() {
                         >
                           <button
                             className="pg-open"
-                            aria-label={`Open ${asset.name}`}
+                            aria-label={`${selecting && asset.device ? "Select" : "Open"} ${asset.name}`}
+                            aria-pressed={selecting && asset.device ? selected.includes(asset.id) : undefined}
                             onContextMenu={(e) => {
                               if (asset.device) e.preventDefault();
                             }}
@@ -2151,57 +2156,6 @@ export default function PhotoGallery() {
                               paused={!!viewer}
                             />
                           </button>
-                          <GalleryBackupBadge asset={asset} />
-                          <div className="pg-tile-top">
-                            {asset.device && (
-                              <button
-                                className="pg-select"
-                                aria-label={`Select ${asset.name}`}
-                                aria-pressed={selected.includes(asset.id)}
-                                onClick={(e) => toggle(asset.id, e.shiftKey)}
-                              >
-                                {selected.includes(asset.id) ? (
-                                  <Check size={16} />
-                                ) : (
-                                  <span />
-                                )}
-                              </button>
-                            )}
-                            <span className="pg-kind">
-                              {asset.kind === "video" ? (
-                                <Film size={13} />
-                              ) : asset.slot === "private" ? (
-                                <ShieldCheck size={13} />
-                              ) : null}
-                              {asset.kind === "video" && asset.device?.duration
-                                ? `${Math.floor(asset.device.duration / 60000)}:${String(Math.floor(asset.device.duration / 1000) % 60).padStart(2, "0")}`
-                                : ""}
-                            </span>
-                            <button
-                              className="pg-favorite"
-                              aria-pressed={favorites.includes(asset.id)}
-                              aria-label={`Favorite ${asset.name}`}
-                              onClick={() => void favorite(asset.id)}
-                            >
-                              <Heart
-                                size={16}
-                                fill={
-                                  favorites.includes(asset.id)
-                                    ? "currentColor"
-                                    : "none"
-                                }
-                              />
-                            </button>
-                          </div>
-                          <div className="pg-tile-bottom">
-                            <span>{statusLabel(asset, trips)}</span>
-                            <button
-                              aria-label={`Details for ${asset.name}`}
-                              onClick={() => setDetail(asset)}
-                            >
-                              <Info size={16} />
-                            </button>
-                          </div>
                         </article>
                       );
                     })}
@@ -2211,13 +2165,13 @@ export default function PhotoGallery() {
                       <Aperture size={38} strokeWidth={1} />
                       <h2>
                         {view === "trips"
-                          ? "A place for every memory."
-                          : "Nothing in this view yet."}
+                          ? "No trip photos yet"
+                          : favoritesOnly ? "No favourites yet" : "No photos or videos here"}
                       </h2>
                       <p>
                         {view === "trips"
                           ? "Select phone photos and add them to a trip and place."
-                          : "Try another filter, check permissions or refresh the listing."}
+                          : favoritesOnly ? "Tap the heart on an open photo to save it here." : query || kind !== "all" || status !== "all" ? "Try a different search or filter." : null}
                       </p>
                       {view === "cloud" && cloudLoaded && (
                         <Link href="/secret/control-room">
@@ -2236,7 +2190,7 @@ export default function PhotoGallery() {
                             : void requestDevice(cursor, true)
                         }
                       >
-                        {loading ? "Loading more…" : "Load next page"}
+                        {loading ? "Loading more…" : "Show more"}
                       </button>
                     )}
                   </div>
@@ -2270,8 +2224,7 @@ export default function PhotoGallery() {
         </p>
       )}
       {selected.length > 0 && (
-        <aside className="pg-selection" aria-label="Selected media actions">
-          <strong>{selected.length} selected</strong>
+        <aside className="pg-selection-bar" aria-label="Selected media actions">
           <button
             disabled={busy}
             onClick={() =>
@@ -2286,95 +2239,8 @@ export default function PhotoGallery() {
             onClick={() => setAlbumSelection(chosen.map((m) => m.id))}
           >
             <Images size={17} />
-            Album
+            Add to album
           </button>
-          {view === "curated" && smartMode === "albums" && curated && (
-            <>
-              {chosen.length === 1 && (
-                <button
-                  onClick={() =>
-                    void R2.editGalleryAlbum({
-                      action: "cover",
-                      id: curated.id,
-                      cover: chosen[0].id,
-                    })
-                      .then(() => {
-                        setNotice("Album cover saved.");
-                        setSelected([]);
-                        setRevision((v) => v + 1);
-                      })
-                      .catch(report)
-                  }
-                >
-                  Use as cover
-                </button>
-              )}
-              <button
-                onClick={() =>
-                  void R2.editGalleryAlbum({
-                    action: "remove",
-                    id: curated.id,
-                    ids: chosen.map((m) => m.id),
-                  })
-                    .then(() => {
-                      setSelected([]);
-                      setRevision((v) => v + 1);
-                    })
-                    .catch(report)
-                }
-              >
-                Remove from album
-              </button>
-            </>
-          )}
-          <button
-            disabled={busy || chosen.length > 10}
-            onClick={async () => {
-              if (
-                !confirm(
-                  "Verify each encrypted private original, then ask Android to move the phone copies to trash? Keep your recovery kit. Public copies alone do not qualify.",
-                )
-              )
-                return;
-              setBusy(true);
-              setNotice(
-                "Verifying private originals. Large videos can take time.",
-              );
-              try {
-                const result = await systemAction(() =>
-                  R2.freeUpDeviceMedia({ ids: chosen.map((m) => m.id) }),
-                );
-                if (result.approved) {
-                  setSelected([]);
-                  setRevision((v) => v + 1);
-                  setNotice(
-                    "Phone copies moved to trash. Private cloud originals remain.",
-                  );
-                }
-              } catch (e) {
-                report(e);
-              } finally {
-                setBusy(false);
-              }
-            }}
-          >
-            Free up phone space
-          </button>
-          {selected.length === 1 && chosen[0] && (
-            <button
-              onClick={() =>
-                setDetail(
-                  assets.find((a) => a.id === selected[0]) ||
-                    deviceAsset(
-                      chosen[0],
-                      currentBucketTransfers(jobs, summary),
-                    ),
-                )
-              }
-            >
-              Details
-            </button>
-          )}
           <button
             disabled={busy}
             onClick={() =>
@@ -2400,27 +2266,140 @@ export default function PhotoGallery() {
                 }
               })
             }
-            aria-label="Move phone files to trash"
           >
             <Trash2 size={16} />
-            <span>Delete</span>
-          </button>
-          <button disabled={busy} onClick={() => setAssigning(true)}>
-            <CloudUpload size={17} /> Add or back up
-          </button>
-          <button disabled={busy || !online} onClick={() => void checkCloud()}>
-            {busy ? "Working…" : "Check cloud"}
+            Trash
           </button>
           <button
-            aria-label="Clear selection"
-            onClick={() => {
-              setSelected([]);
-              setSelectionMode(false);
-            }}
+            aria-haspopup="dialog"
+            aria-expanded={selectionMore}
+            onClick={() => setSelectionMore(true)}
           >
-            <X size={18} />
+            <Ellipsis size={18} /> More
           </button>
         </aside>
+      )}
+      {selectionMore && (
+        <Modal
+          title="More selection actions"
+          className="pg-dialog"
+          onClose={() => setSelectionMore(false)}
+        >
+          <h2>More actions</h2>
+          <div className="pg-selection-options">
+            <button
+              disabled={busy}
+              onClick={() => {
+                setSelectionMore(false);
+                setAssigning(true);
+              }}
+            >
+              <CloudUpload size={17} /> Add or back up
+            </button>
+            <button
+              disabled={busy || !online}
+              onClick={() => {
+                setSelectionMore(false);
+                void checkCloud();
+              }}
+            >
+              {busy ? "Working…" : "Check cloud"}
+            </button>
+            {view === "curated" && smartMode === "albums" && curated && (
+              <>
+                {chosen.length === 1 && (
+                  <button
+                    disabled={busy}
+                    onClick={() => {
+                      setSelectionMore(false);
+                      void R2.editGalleryAlbum({
+                        action: "cover",
+                        id: curated.id,
+                        cover: chosen[0].id,
+                      })
+                        .then(() => {
+                          setNotice("Album cover saved.");
+                          setSelected([]);
+                          setRevision((v) => v + 1);
+                        })
+                        .catch(report);
+                    }}
+                  >
+                    Use as cover
+                  </button>
+                )}
+                <button
+                  disabled={busy}
+                  onClick={() => {
+                    setSelectionMore(false);
+                    void R2.editGalleryAlbum({
+                      action: "remove",
+                      id: curated.id,
+                      ids: chosen.map((m) => m.id),
+                    })
+                      .then(() => {
+                        setSelected([]);
+                        setRevision((v) => v + 1);
+                      })
+                      .catch(report);
+                  }}
+                >
+                  Remove from album
+                </button>
+              </>
+            )}
+            <button
+              disabled={busy || chosen.length > 10}
+              onClick={async () => {
+                setSelectionMore(false);
+                if (
+                  !confirm(
+                    "Verify each encrypted private original, then ask Android to move the phone copies to trash? Keep your recovery kit. Public copies alone do not qualify.",
+                  )
+                )
+                  return;
+                setBusy(true);
+                setNotice(
+                  "Verifying private originals. Large videos can take time.",
+                );
+                try {
+                  const result = await systemAction(() =>
+                    R2.freeUpDeviceMedia({ ids: chosen.map((m) => m.id) }),
+                  );
+                  if (result.approved) {
+                    setSelected([]);
+                    setRevision((v) => v + 1);
+                    setNotice(
+                      "Phone copies moved to trash. Private cloud originals remain.",
+                    );
+                  }
+                } catch (e) {
+                  report(e);
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              Free up phone space
+            </button>
+            {selected.length === 1 && chosen[0] && (
+              <button
+                onClick={() => {
+                  setSelectionMore(false);
+                  setDetail(
+                    assets.find((a) => a.id === selected[0]) ||
+                      deviceAsset(
+                        chosen[0],
+                        currentBucketTransfers(jobs, summary),
+                      ),
+                  );
+                }}
+              >
+                Details
+              </button>
+            )}
+          </div>
+        </Modal>
       )}
       {albumSelection && (
         <GalleryAlbumPicker
@@ -2476,6 +2455,14 @@ export default function PhotoGallery() {
           details={(id) => {
             const a = assets.find((v) => v.id === id);
             return a ? (
+              <>
+              {a.device && <PhotoBackupDetails
+                media={a.device}
+                job={deviceTransfer(a.device, currentBucketTransfers(jobs, summary).filter(job => job.slot === "private"))}
+                summary={summary}
+                online={online}
+                action={photoBackup}
+              />}
               <dl>
                 <dt>Name</dt>
                 <dd>{a.name}</dd>
@@ -2497,9 +2484,14 @@ export default function PhotoGallery() {
                     ? new Date(a.date).toLocaleString()
                     : "Unknown"}
                 </dd>
-                <dt>Storage</dt>
-                <dd>{statusLabel(a, trips)}</dd>
+                {!a.device && <>
+                  <dt>Storage</dt>
+                  <dd>{statusLabel(a, trips)}</dd>
+                </>}
+                <dt>File options</dt>
+                <dd><button onClick={() => { closeViewer(); setDetail(a); }}>Manage file</button></dd>
               </dl>
+              </>
             ) : null;
           }}
           searchQuery={searchMode === "smart" ? query : ""}

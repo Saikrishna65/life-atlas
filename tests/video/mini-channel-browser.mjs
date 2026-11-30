@@ -31,7 +31,7 @@ const fakeApi=`window.__players=window.__players||[];window.YT={Player:class {
 }};window.onYouTubeIframeAPIReady?.();`;
 let browser;
 try {
- browser=await chromium.launch({executablePath:'/usr/bin/chromium',args:['--no-sandbox']});
+ browser=await chromium.launch({executablePath:process.env.VIDEO_CHROMIUM || '/usr/bin/chromium',args:['--no-sandbox']});
  for(const width of [320,390,1280]) {
   calls.length=0;
   const page=await browser.newPage({viewport:{width,height:900},reducedMotion:'reduce'}),errors=[];
@@ -46,7 +46,8 @@ try {
   await page.goto(`http://127.0.0.1:${server.address().port}/video`);
   const nav=page.getByRole('navigation',{name:'Atlas Video navigation'}),input=page.getByRole('combobox'),channel=page.getByRole('region',{name:'Channel page'});
   await input.fill('nature');await input.press('Enter');await page.getByRole('button',{name:'Channel film 0',exact:true}).click();
-  await page.getByRole('button',{name:'Play video',exact:true}).click();
+  await page.locator('.video-playback[data-playback-state="ready"]').waitFor();
+  await page.evaluate(()=>window.__players.at(-1).playVideo());
   await page.waitForFunction(()=>document.querySelector('.video-playback').dataset.playbackState==='playing');
   await page.evaluate(()=>{window.__originalFrame=document.querySelector('iframe');});
   const unchanged=async()=>assert.equal(await page.evaluate(()=>document.querySelector('iframe')===window.__originalFrame&&window.__players.length===1&&!window.__players[0].destroyed),true,'Browsing must preserve the exact iframe and API player');

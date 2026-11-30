@@ -29,7 +29,7 @@ const asset = (
     duration: 0,
   },
 });
-test("mosaic uses bounded square cells, wide pairs and four-cell features without overlap", () => {
+test("daily grid keeps every thumbnail square and in reading order", () => {
   const items = Array.from({ length: 40 }, (_, i) =>
     asset(String(i), 1, i % 2 ? 6000 : 1000, i % 2 ? 2000 : 8000),
   );
@@ -38,32 +38,13 @@ test("mosaic uses bounded square cells, wide pairs and four-cell features withou
       gap = 4,
       cell = (width - gap * (columns - 1)) / columns;
     const grid = galleryLayout(items, width, columns, gap);
-    const areas = new Set<number>();
-    for (const p of grid.placements) {
-      const sx = Math.round((p.width + gap) / (cell + gap)),
-        sy = Math.round((p.height + gap) / (cell + gap));
-      assert.ok(
-        [
-          [1, 1],
-          [2, 1],
-          [2, 2],
-        ].some(([x, y]) => x === sx && y === sy),
-      );
-      areas.add(sx * sy);
-      assert.ok(p.height <= 2 * cell + gap + 0.001, "No long portrait columns");
-      assert.ok(p.x >= 0 && p.x + p.width <= width + 0.001);
-      for (const q of grid.placements) {
-        if (q.index <= p.index) continue;
-        assert.ok(
-          p.x + p.width <= q.x + 0.001 ||
-            q.x + q.width <= p.x + 0.001 ||
-            p.y + p.height <= q.y + 0.001 ||
-            q.y + q.height <= p.y + 0.001,
-          "No overlapping tiles",
-        );
-      }
+    for (const tile of grid.placements) {
+      assert.equal(tile.width, cell);
+      assert.equal(tile.height, cell);
+      assert.equal(tile.x, (tile.index % columns) * (cell + gap));
+      assert.equal(tile.y, Math.floor(tile.index / columns) * (cell + gap));
+      assert.ok(tile.x + tile.width <= width + 0.001);
     }
-    assert.ok(areas.has(1) && areas.has(2) && areas.has(4));
     assert.deepEqual(
       grid,
       galleryLayout(items, width, columns, gap),
@@ -71,7 +52,7 @@ test("mosaic uses bounded square cells, wide pairs and four-cell features withou
     );
   }
 });
-test("chronological headers separate mosaic groups, including enlarged cells", () => {
+test("chronological headers separate days with partial rows", () => {
   const items = [
     asset("a", new Date(2026, 10, 19).getTime(), 2000, 6000),
     asset("b", new Date(2026, 10, 19).getTime()),
