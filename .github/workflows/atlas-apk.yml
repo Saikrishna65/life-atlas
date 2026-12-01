@@ -41,11 +41,11 @@ jobs:
           keytool -genkeypair -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 3072 -validity 10000 -dname 'CN=Atlas Android, O=Atlas, C=IN'
       - name: Build installable APK
         working-directory: android
-        run: bash gradlew --no-daemon --max-workers=2 :app:assembleDebug
+        run: bash gradlew --no-daemon --max-workers=2 :app:assemblePreview
       - name: Verify APK and encrypt signing backup
         run: |
           mkdir -p apk-download
-          cp android/app/build/outputs/apk/debug/app-debug.apk apk-download/atlas-current-preview.apk
+          cp android/app/build/outputs/apk/preview/app-preview.apk apk-download/atlas-separate-preview.apk
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose apk-download/atlas-current-preview.apk
           openssl cms -encrypt -binary -aes-256-cbc -in "$HOME/.android/debug.keystore" -out apk-download/signing-key-backup.p7m -outform DER android/signing-backup-public.pem
           sha256sum apk-download/atlas-current-preview.apk > apk-download/SHA256SUMS.txt
