@@ -46,9 +46,9 @@ jobs:
         run: |
           mkdir -p apk-download
           cp android/app/build/outputs/apk/preview/app-preview.apk apk-download/atlas-separate-preview.apk
-          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose apk-download/atlas-current-preview.apk
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose apk-download/atlas-separate-preview.apk
           openssl cms -encrypt -binary -aes-256-cbc -in "$HOME/.android/debug.keystore" -out apk-download/signing-key-backup.p7m -outform DER android/signing-backup-public.pem
-          sha256sum apk-download/atlas-current-preview.apk > apk-download/SHA256SUMS.txt
+          sha256sum apk-download/atlas-separate-preview.apk > apk-download/SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: atlas-apk-download
