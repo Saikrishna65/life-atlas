@@ -28,6 +28,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Settings2,
+  Palette,
   X,
   Trash2,
 } from "lucide-react";
@@ -451,6 +452,13 @@ export default function PhotoGallery() {
     [query, trips, namedPeople],
   );
   const [manageOpen, setManageOpen] = useState(false);
+  const [galleryTheme, setGalleryTheme] = useState("paper");
+  const [themeOpen, setThemeOpen] = useState(false);
+  useEffect(() => {
+    void readGalleryPreference("gallery-theme", "paper").then((value) => {
+      if (["paper", "mist", "sand"].includes(value)) setGalleryTheme(value);
+    }).catch(() => {});
+  }, []);
   useEffect(() => {
     if (
       !searchOpen ||
@@ -1160,6 +1168,7 @@ export default function PhotoGallery() {
   return (
     <main
       className={`private-gallery${view === "places" ? " has-place-organizer" : ""}`}
+      data-gallery-theme={galleryTheme}
     >
       <header className="gw-header" data-scroll-edge="top">
         <div className="gw-heading">
@@ -1268,6 +1277,16 @@ export default function PhotoGallery() {
         </div>
         {browsing && view !== "places" && (
           <div className="gw-header-actions">
+            <div className="gw-theme-holder">
+              <button aria-label="Gallery colours" aria-expanded={themeOpen} onClick={() => setThemeOpen((open) => !open)}><Palette size={20}/></button>
+              {themeOpen && <div className="gw-theme-menu" aria-label="Gallery colours">
+                {(["paper", "mist", "sand"] as const).map((theme) => <button key={theme} aria-pressed={galleryTheme === theme} onClick={() => {
+                  setGalleryTheme(theme);
+                  setThemeOpen(false);
+                  void saveGalleryPreference("gallery-theme", theme);
+                }}><i data-swatch={theme}/>{theme === "paper" ? "Paper" : theme === "mist" ? "Mist" : "Sand"}</button>)}
+              </div>}
+            </div>
             <button
               aria-label="Gallery settings"
               disabled={!supported}
@@ -2120,10 +2139,19 @@ export default function PhotoGallery() {
                               )
                                 clearTimeout(hold.current.timer);
                             }}
-                            onPointerUp={() => {
+                            onPointerUp={(event) => {
                               dragPick.current.active = false;
                               if (hold.current.timer)
                                 clearTimeout(hold.current.timer);
+                              if (
+                                event.pointerType === "touch" &&
+                                !hold.current.handled &&
+                                !selectionMode && !selected.length &&
+                                Math.hypot(event.clientX - hold.current.x, event.clientY - hold.current.y) < 8
+                              ) {
+                                hold.current.handled = true;
+                                void openAsset(asset);
+                              }
                             }}
                             onPointerCancel={() => {
                               hold.current.handled = false;
@@ -2430,6 +2458,15 @@ export default function PhotoGallery() {
       {viewer && viewerAssets.some((a) => a.id === viewer) && (
         <PhotoViewer
           selected={viewer}
+          backupStatus={(id) => {
+            const media = assets.find((asset) => asset.id === id)?.device;
+            if (!media) return "Cloud photo";
+            const job = deviceTransfer(media, currentBucketTransfers(jobs, summary).filter((entry) => entry.slot === "private"));
+            if (job?.status === "complete" && job.verified || media.copies?.private?.state === "verified") return "Cloud verified";
+            if (job && ["queued", "preparing", "uploading", "verifying"].includes(job.status)) return "Uploading";
+            if (["missing", "not-found"].includes(media.copies?.private?.state || "")) return "Not backed up";
+            return "Cloud not checked";
+          }}
           onDelete={
             assets.find((a) => a.id === viewer)?.device
               ? async (id) => {

@@ -79,7 +79,11 @@ function ViewerPhoto({
         alt={active ? media.caption || "Photo" : ""}
         draggable={false}
         decoding="async"
-        onLoad={() => setStatus("loaded")}
+        onLoad={async (event) => {
+          const image = event.currentTarget;
+          await image.decode().catch(() => {});
+          if (image.isConnected) setStatus("loaded");
+        }}
         onError={() => setStatus("failed")}
         style={{
           transform,
@@ -98,6 +102,7 @@ function ViewerPhoto({
 function WebPhotoViewer({
   items,
   selected,
+  backupStatus,
   onSelect,
   onClose,
   details,
@@ -117,6 +122,7 @@ function WebPhotoViewer({
   searchQuery?: string;
   items: DetailMedia[];
   selected: string;
+  backupStatus?: (id: string) => string;
   onSelect: (id: string) => void;
   onClose: () => void;
   details?: (id: string) => ReactNode;
@@ -323,6 +329,7 @@ function WebPhotoViewer({
     });
   const currentId = useRef(selected);
   const slideFrame = useRef(0);
+  const outgoing = useRef<HTMLElement | null>(null);
   const pendingSlide = useRef<{ id: string; from: number } | undefined>(
     undefined,
   );
@@ -339,10 +346,13 @@ function WebPhotoViewer({
       setSettling(true);
       setDrag(0);
       dragRef.current = 0;
-      slideTimer.current = setTimeout(() => setSettling(false), 220);
+      slideTimer.current = setTimeout(() => setSettling(false), 310);
     });
   }, [selected, setDrag]);
-  useEffect(() => () => cancelAnimationFrame(slideFrame.current), []);
+  useEffect(() => () => {
+    cancelAnimationFrame(slideFrame.current);
+    outgoing.current?.remove();
+  }, []);
   const move = (n: number) => {
     if (closing || items.length < 2) return;
     clearTimeout(slideTimer.current);
@@ -353,6 +363,24 @@ function WebPhotoViewer({
     const reduced = window.matchMedia(
       "(prefers-reduced-motion: reduce)",
     ).matches;
+    outgoing.current?.remove();
+    outgoing.current = null;
+    if (!reduced && item.kind === "photo") {
+      const current = stage.current?.querySelector<HTMLElement>(".pv-slide:not([inert])");
+      if (current && stage.current) {
+        const clone = current.cloneNode(true) as HTMLElement;
+        clone.classList.add("pv-outgoing");
+        clone.style.transform = `translate3d(${dragRef.current}px,0,0)`;
+        stage.current.append(clone);
+        outgoing.current = clone;
+        const animation = clone.animate(
+          [{ transform: `translate3d(${dragRef.current}px,0,0)` },
+            { transform: `translate3d(${-n * width}px,0,0)` }],
+          { duration: 300, easing: "cubic-bezier(.22,.72,.25,1)" },
+        );
+        animation.onfinish = () => { clone.remove(); if (outgoing.current === clone) outgoing.current = null; };
+      }
+    }
     setSettling(false);
     pendingSlide.current = reduced
       ? undefined
@@ -530,7 +558,7 @@ function WebPhotoViewer({
         <span>
           {index + 1} / {items.length}
         </span>
-        <div className="pv-top-actions" />
+        <div className="pv-top-actions">{backupStatus && <span className="pv-cloud-state">{backupStatus(selected)}</span>}</div>
       </div>
       <div
         ref={stage}

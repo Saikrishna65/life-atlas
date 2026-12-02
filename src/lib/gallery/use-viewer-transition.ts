@@ -43,7 +43,8 @@ class SharedViewerTransition {
   epoch = 0;
   frame = 0;
   constructor(readonly id: string) {
-    if (typeof document !== "undefined") this.origin = source(id);
+    if (typeof document !== "undefined" && !matchMedia("(pointer: coarse)").matches)
+      this.origin = source(id);
   }
   reduced() {
     return matchMedia("(prefers-reduced-motion: reduce)").matches;

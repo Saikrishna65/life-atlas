@@ -30,7 +30,7 @@ export function useVideoSuggestions(value: string, enabled: boolean) {
       } catch {
         if (gate.current === generation) setResponse({ query, items: [] });
       } finally { clearTimeout(deadline); }
-    }, 250);
+    }, 160);
     activeTimer.current = pending;
     return () => {
       clearTimeout(pending); request.abort();

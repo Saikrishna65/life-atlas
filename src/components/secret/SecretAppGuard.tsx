@@ -27,8 +27,8 @@ export default function SecretAppGuard({ children }: { children: ReactNode }) {
         if (live) setPolicy(next);
         const scope = routeAuthenticationScope(path);
         protectedRoute = next.app || !!(scope && next[scope]);
-        await authorize("app");
-        if (scope) await authorize(scope);
+        if (next.app) await authorize("app");
+        if (scope && next[scope]) await authorize(scope);
         if (live) {
           setPassed(path);
           setVerified(protectedRoute);
