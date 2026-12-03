@@ -56,8 +56,6 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(com.lifeatlas.app.security.AtlasSecurityPlugin.class);
-        registerPlugin(AtlasModelsPlugin.class);
-        registerPlugin(AtlasLocalAIPlugin.class);
         registerPlugin(AtlasUpdatesPlugin.class);
         registerPlugin(AtlasAppsPlugin.class);
         registerPlugin(AtlasIconsPlugin.class);
@@ -67,7 +65,6 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(AtlasPermissionsPlugin.class);
         registerPlugin(KotakNotificationTrackerPlugin.class);
         registerPlugin(ExpeditionTrackingPlugin.class);
-        registerPlugin(com.lifeatlas.app.wakeword.AtlasWakeWordPlugin.class);
         super.onCreate(savedInstanceState);
         handleSendIntent(getIntent());
 
@@ -202,7 +199,7 @@ public class MainActivity extends BridgeActivity {
 
         if (intent.hasExtra("target_route")) {
             String route = intent.getStringExtra("target_route");
-            if ("/secret/atlas".equals(route) || "/secret".equals(route)) {
+            if ("/secret".equals(route)) {
                 pendingTargetRoute = route;
                 dispatchPendingRoute();
                 return;

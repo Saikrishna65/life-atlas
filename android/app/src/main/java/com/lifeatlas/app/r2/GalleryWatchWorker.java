@@ -10,13 +10,6 @@ public final class GalleryWatchWorker extends Worker {
   }
 
   public Result doWork() {
-    try {
-      GalleryIntelligence service = new GalleryIntelligence(getApplicationContext());
-      service.refreshMediaIfChanged();
-      service.watch(service.settings());
-      return Result.success();
-    } catch (Exception e) {
-      return Result.retry();
-    }
+    return Result.success(); // Retired work delivered by existing WorkManager schedules.
   }
 }

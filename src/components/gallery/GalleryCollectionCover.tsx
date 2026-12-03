@@ -1,18 +1,15 @@
 "use client";
 import { observeGalleryVisibility } from "@/lib/gallery/visibility";
 import { useEffect, useRef, useState } from "react";
-import { ImageIcon, UserRound } from "lucide-react";
+import { ImageIcon } from "lucide-react";
 import Image from "next/image";
-import { R2 } from "@/lib/r2/native";
 import { gallerySource } from "@/lib/gallery/actions";
 import { thumbnail, invalidateThumbnail } from "./GalleryThumbnail";
 
 export default function GalleryCollectionCover({
   mediaId,
-  faceId,
 }: {
   mediaId?: string;
-  faceId?: string;
 }) {
   const root = useRef<HTMLSpanElement>(null);
   const retried = useRef(false);
@@ -21,7 +18,7 @@ export default function GalleryCollectionCover({
       visible: false,
     }),
     [source, setSource] = useState("");
-  const identity = JSON.stringify([mediaId, faceId]);
+  const identity = JSON.stringify([mediaId]);
   const [shown, setShown] = useState(identity);
   if (shown !== identity) {
     setShown(identity);
@@ -38,13 +35,9 @@ export default function GalleryCollectionCover({
   useEffect(() => {
     if (!near || source) return;
     let alive = true;
-    const request = faceId
-      ? R2.getGalleryFaceThumbnail({ faceId }).then((r) => r.thumbnail)
-      : mediaId
-        ? thumbnail(mediaId, () => alive, 768, undefined, visible ? 0 : 1).then(
-            (r) => gallerySource(r.path),
-          )
-        : Promise.resolve("");
+    const request = mediaId
+      ? thumbnail(mediaId, () => alive, 768, undefined, visible ? 0 : 1).then((r) => gallerySource(r.path))
+      : Promise.resolve("");
     void request
       .then((value) => {
         if (alive) setSource(value);
@@ -55,9 +48,9 @@ export default function GalleryCollectionCover({
     return () => {
       alive = false;
     };
-  }, [mediaId, faceId, near, visible, source]);
+  }, [mediaId, near, visible, source]);
   return (
-    <span ref={root} className={`gsmart-cover${faceId ? " is-face" : ""}`}>
+    <span ref={root} className="gsmart-cover">
       {source ? (
         <Image
           src={source}
@@ -68,7 +61,7 @@ export default function GalleryCollectionCover({
           loading="lazy"
           onError={() => {
             setSource("");
-            if (mediaId && !faceId && !retried.current) {
+            if (mediaId && !retried.current) {
               retried.current = true;
               invalidateThumbnail(mediaId);
               void thumbnail(mediaId, () => !!root.current)
@@ -79,8 +72,6 @@ export default function GalleryCollectionCover({
             }
           }}
         />
-      ) : faceId ? (
-        <UserRound aria-hidden="true" />
       ) : (
         <ImageIcon aria-hidden="true" />
       )}

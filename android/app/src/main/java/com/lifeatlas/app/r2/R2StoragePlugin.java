@@ -42,8 +42,6 @@ public class R2StoragePlugin extends Plugin {
     void run() throws Exception;
   }
 
-  private final java.util.concurrent.atomic.AtomicLong gallerySearchGeneration =
-      new java.util.concurrent.atomic.AtomicLong();
   private final R2PublicationSession publicationSession = new R2PublicationSession();
   private char[] recoveryPassword;
   private String recoveryMode;
@@ -599,219 +597,6 @@ public class R2StoragePlugin extends Plugin {
   }
 
   @PluginMethod
-  public void getGalleryPeopleFaces(PluginCall call) {
-    work(
-        call,
-        () ->
-            call.resolve(
-                js(
-                    new GalleryCollections(getContext())
-                        .facePage(call.getString("key", ""), call.getString("cursor", "")))));
-  }
-
-  @PluginMethod
-  public void getGalleryFaceThumbnail(PluginCall call) {
-    work(
-        call,
-        () ->
-            call.resolve(
-                js(new GalleryCollections(getContext()).thumbnail(call.getString("faceId", "")))));
-  }
-
-  @PluginMethod
-  public void editGalleryCollection(PluginCall call) {
-    work(
-        call,
-        () -> {
-          new GalleryCollections(getContext()).edit(call.getData());
-          GalleryRecoveryWorker.scheduleIfEnabled(getContext());
-          call.resolve();
-        });
-  }
-
-  @PluginMethod
-  public void resetGalleryAnalysisMetrics(PluginCall call) {
-    work(
-        call,
-        () -> {
-          synchronized (GalleryIntelligence.STATE_LOCK) {
-            try (GallerySearchStore db =
-                new GallerySearchStore(new GalleryIntelligence(getContext()).secure)) {
-              db.forgetChoices("analysis-metrics-v1");
-            }
-          }
-          call.resolve();
-        });
-  }
-
-  @PluginMethod
-  public void getGalleryAnalysisHealth(PluginCall call) {
-    work(
-        call,
-        () ->
-            call.resolve(js(GalleryAnalysisHealth.report(new GalleryIntelligence(getContext())))));
-  }
-
-  @PluginMethod
-  public void prioritizeGalleryAnalysis(PluginCall call) {
-    work(
-        call,
-        () ->
-            call.resolve(
-                js(
-                    GalleryAnalysisHealth.request(
-                        new GalleryIntelligence(getContext()), call.getString("id", ""), false))));
-  }
-
-  @PluginMethod
-  public void getGalleryIntelligence(PluginCall call) {
-    work(call, () -> call.resolve(js(new GalleryIntelligence(getContext()).status())));
-  }
-
-  @PluginMethod
-  public void configureGalleryIntelligence(PluginCall call) {
-    work(
-        call,
-        () -> {
-          if (!call.getBoolean("approved", false)) throw new R2Exception("INVALID_SELECTION");
-          if (!R2GalleryAccess.canAnalyze(galleryAccess()))
-            throw new R2Exception("GALLERY_PERMISSION_REQUIRED");
-          call.resolve(js(new GalleryIntelligence(getContext()).configure(call.getData())));
-        });
-  }
-
-  @PluginMethod
-  public void controlGalleryIntelligence(PluginCall call) {
-    work(
-        call,
-        () ->
-            call.resolve(
-                js(new GalleryIntelligence(getContext()).control(call.getString("action", "")))));
-  }
-
-  @PluginMethod
-  public void getGalleryNamedPeople(PluginCall call) {
-    work(
-        call,
-        () -> {
-          JSONArray result = new JSONArray();
-          GalleryIntelligence intelligence = new GalleryIntelligence(getContext());
-          if (intelligence.settings().optBoolean("people"))
-            try (GallerySearchStore db = new GallerySearchStore(intelligence.secure)) {
-              JSONObject choices = db.choice("people"),
-                  names = choices.optJSONObject("people"),
-                  aliases = choices.optJSONObject("aliases");
-              Set<String> hidden = GalleryPeople.set(choices.optJSONArray("hidden"));
-              if (names != null) {
-                java.util.Iterator<String> ids = names.keys();
-                while (ids.hasNext() && result.length() < 5000) {
-                  String id = ids.next();
-                  if ((aliases == null || !aliases.has(id)) && !hidden.contains(id))
-                    result.put(new JSONObject().put("id", id).put("name", names.getString(id)));
-                }
-              }
-            }
-          call.resolve(new JSObject().put("people", result));
-        });
-  }
-
-  @PluginMethod
-  public void extractGalleryText(PluginCall call) {
-    work(
-        call,
-        () ->
-            call.resolve(
-                js(
-                    GalleryExtraction.text(
-                        getContext(), repository().store, call.getString("id", "")))));
-  }
-
-  @PluginMethod
-  public void createGallerySticker(PluginCall call) {
-    work(
-        call,
-        () -> call.resolve(js(GallerySubjectInference.extract(getContext(), call.getData()))));
-  }
-
-  @PluginMethod
-  public void saveGallerySticker(PluginCall call) {
-    work(
-        call,
-        () -> {
-          GalleryExtraction.save(getContext(), call.getString("token", ""));
-          call.resolve();
-        });
-  }
-
-  @PluginMethod
-  public void copyGallerySticker(PluginCall call) {
-    work(
-        call,
-        () -> {
-          File file = GalleryExtraction.file(getContext(), call.getString("token", ""));
-          Uri uri =
-              androidx.core.content.FileProvider.getUriForFile(
-                  getContext(), getContext().getPackageName() + ".fileprovider", file);
-          ClipData clip = ClipData.newUri(getContext().getContentResolver(), "Atlas sticker", uri);
-          getActivity()
-              .runOnUiThread(
-                  () -> {
-                    try {
-                      ((android.content.ClipboardManager)
-                              getContext().getSystemService(Context.CLIPBOARD_SERVICE))
-                          .setPrimaryClip(clip);
-                      call.resolve();
-                    } catch (Exception error) {
-                      fail(call, error);
-                    }
-                  });
-        });
-  }
-
-  @PluginMethod
-  public void shareGallerySticker(PluginCall call) {
-    work(
-        call,
-        () -> {
-          File file = GalleryExtraction.file(getContext(), call.getString("token", ""));
-          Uri uri =
-              androidx.core.content.FileProvider.getUriForFile(
-                  getContext(), getContext().getPackageName() + ".fileprovider", file);
-          Intent send =
-              new Intent(Intent.ACTION_SEND)
-                  .setType("image/png")
-                  .putExtra(Intent.EXTRA_STREAM, uri)
-                  .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-          send.setClipData(ClipData.newUri(getContext().getContentResolver(), "Sticker", uri));
-          getActivity()
-              .runOnUiThread(
-                  () -> {
-                    try {
-                      launchGalleryShare(call, Intent.createChooser(send, "Share sticker"));
-                    } catch (Exception error) {
-                      fail(call, error);
-                    }
-                  });
-        });
-  }
-
-  @PluginMethod
-  public void cancelGallerySearch(PluginCall call) {
-    gallerySearchGeneration.incrementAndGet();
-    call.resolve();
-  }
-
-  @PluginMethod
-  public void saveGalleryCorrection(PluginCall call) {
-    work(
-        call,
-        () -> {
-          GalleryCorrections.save(new GalleryIntelligence(getContext()), call.getData());
-          call.resolve();
-        });
-  }
-
-  @PluginMethod
   public void listGalleryFavorites(PluginCall call) {
     work(
         call,
@@ -839,58 +624,6 @@ public class R2StoragePlugin extends Plugin {
         });
   }
 
-  private final java.util.concurrent.atomic.AtomicBoolean galleryPreparing =
-      new java.util.concurrent.atomic.AtomicBoolean();
-
-  @PluginMethod
-  public void prepareGallerySearch(PluginCall call) {
-    work(
-        call,
-        () -> {
-          if (!galleryForeground || !R2GalleryAccess.canAnalyze(galleryAccess()))
-            throw new R2Exception("GALLERY_PERMISSION_REQUIRED");
-          GalleryIntelligence intelligence = new GalleryIntelligence(getContext());
-          if (!intelligence.settings().optBoolean("visual")
-              || !GalleryClip.ready(getContext())
-              || !galleryPreparing.compareAndSet(false, true)) {
-            call.resolve();
-            return;
-          }
-          try {
-            GallerySearchInference.prepare(getContext(), () -> !galleryForeground);
-            call.resolve();
-          } finally {
-            galleryPreparing.set(false);
-          }
-        });
-  }
-
-  @PluginMethod
-  public void searchGalleryIntelligence(PluginCall call) {
-    final long generation = gallerySearchGeneration.incrementAndGet();
-    work(
-        call,
-        () -> {
-          if (!R2GalleryAccess.canAnalyze(galleryAccess()))
-            throw new R2Exception("GALLERY_PERMISSION_REQUIRED");
-          call.resolve(
-              js(
-                  new GalleryIntelligence(getContext())
-                      .search(
-                          call.getString("query", ""),
-                          call.getString("album", ""),
-                          call.getString("kind", "all"),
-                          call.getInt("offset", 0),
-                          () -> generation != gallerySearchGeneration.get(),
-                          call.getData(),
-                          page -> {
-                            String request = call.getString("requestId", "");
-                            if (!request.isEmpty() && generation == gallerySearchGeneration.get())
-                              notifyListeners(
-                                  "gallerySearchResults", js(page.put("requestId", request)));
-                          })));
-        });
-  }
 
   @PluginMethod
   public void listDeviceMedia(PluginCall call) {
@@ -2992,15 +2725,19 @@ public class R2StoragePlugin extends Plugin {
       () ->
           execute(
               () -> {
-                try {
-                  if (new GalleryIntelligence(getContext()).refreshMediaIfChanged())
-                    notifyListeners("galleryChanged", new JSObject());
-                } catch (Exception ignored) {
-                }
+                notifyListeners("galleryChanged", new JSObject());
               });
 
   @Override
   public void load() {
+    execute(() -> {
+      try {
+        new GalleryIntelligence(getContext()).control("pause");
+        GalleryClip.remove(getContext());
+        GalleryFaceModels.remove(getContext());
+      }
+      catch (Exception ignored) { /* Existing photo metadata is preserved. */ }
+    });
     if (Build.VERSION.SDK_INT < 26) return;
     galleryObserver =
         new android.database.ContentObserver(galleryHandler) {
@@ -3027,10 +2764,6 @@ public class R2StoragePlugin extends Plugin {
 
   @Override
   protected void handleOnPause() {
-    gallerySearchGeneration.incrementAndGet();
-    GallerySearchInference.releaseWarm();
-    GallerySearchHotCache.suspend();
-    gallerySearchGeneration.incrementAndGet();
     galleryForeground = false;
     librarySession = "";
     R2LibraryPreviews.clear(getContext());
@@ -3041,7 +2774,6 @@ public class R2StoragePlugin extends Plugin {
   @Override
   protected void handleOnResume() {
     galleryForeground = true;
-    GallerySearchHotCache.resume();
     galleryHandler.removeCallbacks(galleryChanged);
     galleryHandler.postDelayed(galleryChanged, 1500);
     super.handleOnResume();
@@ -3049,8 +2781,6 @@ public class R2StoragePlugin extends Plugin {
 
   @Override
   protected void handleOnDestroy() {
-    GallerySearchInference.releaseWarm();
-    GallerySearchHotCache.suspend();
     galleryHandler.removeCallbacks(galleryChanged);
     if (galleryObserver != null)
       getContext().getContentResolver().unregisterContentObserver(galleryObserver);

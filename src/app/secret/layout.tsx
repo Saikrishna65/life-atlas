@@ -1,6 +1,5 @@
 import AppUpdates from "@/components/updates/AppUpdates";
 import PrivateTripFrame from "@/components/trip-vault/PrivateTripFrame";
-import AtlasLauncher from "@/components/secret/AtlasLauncher";
 import DataEpochGate from "@/components/secret/DataEpochGate";
 import ControlRoomBridge from "@/components/control-room/ControlRoomBridge";
 import TripFinanceBridge from "@/components/finance/trips/TripFinanceBridge";
@@ -41,7 +40,6 @@ export default function SecretLayout({ children }: { children: ReactNode }) {
             </div>
 
             <AppUpdates />
-            <AtlasLauncher />
             <MiniPlayer />
             <NowPlayingOverlay />
             <GlobalYouTubeShareHandler />

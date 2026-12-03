@@ -60,14 +60,6 @@ import {
   DEFAULT_GUARDIAN_PIN,
   updateGuardianPasscode,
 } from "../../src/lib/deviceAuth";
-import {
-  parseBookingText,
-  SAMPLE_CONFIRMATION_TEXTS,
-} from "../../src/lib/vault/pnrParser";
-import {
-  generateExpeditionItinerary,
-} from "../../src/lib/vault/aiItinerary";
-
 // Ensure Node test environment supports sessionStorage and localStorage
 const createStorageMock = () => {
   let store: Record<string, string> = {};
@@ -421,19 +413,6 @@ describe("Atlas Trips Phase 15: Security, Website Isolation & Android Build Qual
     };
     await saveMemory(tripId, memory);
     assert.strictEqual((await getMemoriesForTrip(tripId)).length, 1);
-
-    // Pillar 14: AI Itinerary & Smart PNR Parser Offline Verification
-    const aiPlan = await generateExpeditionItinerary({
-      destination: "Spiti Valley",
-      durationDays: 8,
-      travelStyle: "MOTORCYCLE",
-    });
-    assert.strictEqual(aiPlan.isOfflineFallback, true);
-    assert.strictEqual(aiPlan.generatedDays.length, 8);
-
-    const parsedTicket = parseBookingText(SAMPLE_CONFIRMATION_TEXTS[0].text);
-    assert.strictEqual(parsedTicket.pnrNumber, "2458901234");
-    assert.strictEqual(parsedTicket.transportType, "TRAIN");
 
     // Pillar 15: Trip Completion Milestone & Atomic Cascade Erasure
     const completed = await completeTripAndArchive(tripId);

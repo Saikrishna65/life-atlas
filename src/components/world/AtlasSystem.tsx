@@ -14,7 +14,6 @@ import {
   Bell,
   CalendarDays,
   Network,
-  Sparkles,
 } from "lucide-react";
 import { reminders } from "@/data/demo/reminders";
 import {
@@ -88,15 +87,6 @@ const modules = [
       "A connected system where notes, moments, plans, and small actions share a meaningful context.",
     link: "activity",
     count: "108 linked activity records",
-  },
-  {
-    name: "Atlas AI",
-    icon: Sparkles,
-    sub: "Another perspective",
-    description:
-      "From a half-formed thought to a clearer next step. Explore authored conversations and workflow concepts.",
-    link: "#intelligence",
-    count: "56 conversations / 28 workflows",
   },
 ];
 export default function AtlasSystem() {

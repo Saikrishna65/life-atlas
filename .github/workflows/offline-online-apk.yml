@@ -48,7 +48,7 @@ jobs:
           node --import tsx --test tests/r2/*.test.ts
           node --import tsx --test tests/studio/*.test.ts tests/gallery/*.test.ts tests/music/*.test.ts tests/vault/websitePayload.test.ts tests/public/public-loading.test.ts tests/public/globe-trip-pins.test.ts
           node --import tsx --test tests/cloud-vault/signingAuthorization.test.ts
-          node --import tsx --test tests/atlas-ai/*.test.ts tests/wakeword/*.test.ts tests/atlas-voice-assistant.test.ts tests/security/*.test.ts
+          node --import tsx --test tests/security/*.test.ts
           npm run build:mobile
           npx cap sync android
       - name: Load existing signing key only (never replace or rotate)
@@ -86,7 +86,7 @@ jobs:
             const report = JSON.parse(fs.readFileSync('apk-download/signing-compatibility.json', 'utf8'));
             const fresh = report.reports.some(item => item.installMode === 'fresh-install');
             const note = fresh ? 'FRESH INSTALL: signing was checked against the preserved key. This is not offered as an update for older certificates. Use only if that package is not installed. Do not uninstall an app with unsaved data.' : 'UPDATE: certificates match the published 1.4.4 stable build. Older or locally signed releases can differ.';
-            const release = await github.rest.repos.createRelease({...context.repo, tag_name: tag, target_commitish: context.sha, name: 'Atlas ' + report.reports[0].versionName + ' — ' + (fresh ? 'fresh install, stable signing' : 'verified update'), prerelease: true, body: note + '\n\nDownload atlas.apk for Atlas (updates your existing Atlas installation). It includes the Atlas Gallery launcher and integrated Atlas AI. The legacy atlas-offline-online.apk is only for the older com.lifeatlas.app package; its storage remains separate. Read INSTALL.txt and signing-compatibility.json in the ZIP. No personal cloud data was uploaded or restored by this build.'});
+            const release = await github.rest.repos.createRelease({...context.repo, tag_name: tag, target_commitish: context.sha, name: 'Atlas ' + report.reports[0].versionName + ' — ' + (fresh ? 'fresh install, stable signing' : 'verified update'), prerelease: true, body: note + '\n\nDownload atlas.apk for Atlas (updates your existing Atlas installation). The legacy atlas-offline-online.apk is only for the older com.lifeatlas.app package; its storage remains separate. Read INSTALL.txt and signing-compatibility.json in the ZIP. No personal cloud data was uploaded or restored by this build.'});
             for (const [name, file, type] of [['atlas.apk', 'apk-download/atlas.apk', 'application/vnd.android.package-archive'], ['atlas-update.json', 'apk-download/atlas-update.json', 'application/json'], ['atlas-offline-online.apk', 'apk-download/atlas-offline-online.apk', 'application/vnd.android.package-archive'], ['atlas-next.apk', 'apk-download/atlas-next.apk', 'application/vnd.android.package-archive'], ['atlas-install-update.zip', 'atlas-install-update.zip', 'application/zip']]) {
               await github.rest.repos.uploadReleaseAsset({...context.repo, release_id: release.data.id, name, data: fs.readFileSync(file), headers: {'content-type': type}});
             }

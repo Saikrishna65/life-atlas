@@ -396,7 +396,7 @@ export interface ReminderRecord {
 }
 
 // -----------------------------------------------------------------------------
-// Supporting Models: Waypoints, Memories & AI Assistant
+// Supporting Models: Waypoints and Memories
 export interface RouteSegment {
   id: ID;
   tripId: ID;
@@ -439,54 +439,6 @@ export interface TripMemoryRecord {
   isHighlight: boolean;
   rating?: number;
   createdAt: ISODateString;
-}
-
-export interface AIPendingActivity {
-  timeSlot: ActivityTimeSlot;
-  startTime?: string;
-  title: string;
-  notes?: string;
-}
-
-export interface AIPendingDay {
-  dayNumber: number;
-  title: string;
-  highlights: string[];
-  suggestedStayArea?: string;
-  intensity?: "RELAXED" | "MODERATE" | "CHALLENGING";
-  activities?: AIPendingActivity[];
-}
-
-export interface AIPendingPlan {
-  destination: string;
-  durationDays: number;
-  travelStyle: TravelStyle;
-  budgetEstimate: number;
-  generatedDays: AIPendingDay[];
-  suggestedGear: string[];
-  localAdvisories: string[];
-  isOfflineFallback?: boolean;
-}
-
-export interface PNRParseResult {
-  pnrNumber: string;
-  carrier: string;
-  trainOrFlightNumber: string;
-  category: BookingCategory;
-  transportType?: TransportType;
-  accommodationType?: AccommodationType;
-  departureDate?: string;
-  departureTime?: string;
-  arrivalDate?: string;
-  arrivalTime?: string;
-  departureStation?: string;
-  arrivalStation?: string;
-  coachBerthDetails?: string;
-  passengers?: string[];
-  totalFare?: number;
-  seatNumbers?: string;
-  rawText?: string;
-  confidenceScore?: number;
 }
 
 // -----------------------------------------------------------------------------

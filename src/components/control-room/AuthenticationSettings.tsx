@@ -1,5 +1,4 @@
 "use client";
-import LegacyAssistantRecovery from "./LegacyAssistantRecovery";
 import { useEffect, useState } from "react";
 import {
   authenticationScopes,
@@ -18,7 +17,7 @@ const labels: Record<AuthenticationScope, [string, string]> = {
   ],
   privateSections: [
     "Private sections",
-    "Protect Atlas Trips, Music, Finance and Atlas AI.",
+    "Protect Atlas Trips, Music and Finance.",
   ],
   cloudCredentials: [
     "Cloud credentials",
@@ -108,7 +107,7 @@ export default function AuthenticationSettings() {
           </p>
         )}
         {error && <p role="alert">{error}</p>}
-        {authenticationScopes.map((key) => (
+        {authenticationScopes.filter((key) => key !== "aiActions").map((key) => (
           <label className="oc-rule" key={key}>
             <div>
               <strong>{labels[key][0]}</strong>
@@ -129,7 +128,6 @@ export default function AuthenticationSettings() {
           confirmations are separate from these settings.
         </p>
       </section>
-      <LegacyAssistantRecovery />
     </>
   );
 }

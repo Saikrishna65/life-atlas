@@ -8,10 +8,10 @@ test('rotated crops and all allowed pan positions stay inside the original',()=>
  }
 });
 test('gallery return animation starts at the actual contained media rectangle',()=>{assert.deepEqual(containRect({left:0,top:100,width:400,height:800},1600,800),{left:0,top:400,width:400,height:200});});
-test('combined search uses confirmed identities, saved places and dates without guessing a person',()=>{
+test('saved places and dates are parsed without guessing an unknown place',()=>{
  const trips=[{id:'trip',title:'Himalayan journal',websitePlaces:[{id:'temple',name:'Tungnath'}]}] as Parameters<typeof gallerySearchIntent>[1];
- const query=gallerySearchIntent('photos with Rahul at Tungnath in November 2026',trips,new Date(2026,10,21),[{id:'rahul',name:'Rahul'}]);assert.equal(query.personId,'rahul');assert.equal(query.placeId,'temple');assert.equal(query.from,'2026-11-01');assert.equal(query.text,'');
- assert.equal(gallerySearchIntent('Rahul',trips,new Date(),[{id:'a',name:'Rahul'},{id:'b',name:'Rahul'}]).personId,undefined);
+ const query=gallerySearchIntent('photos at Tungnath in November 2026',trips,new Date(2026,10,21));
+ assert.equal(query.placeId,'temple');assert.equal(query.from,'2026-11-01');assert.equal(query.text,'');
 });
 test('backup badges do not mistake a public copy or an unloaded phone file for a verified private backup',()=>{
  const a={id:'image:external:1',device:{copies:{public:{state:'verified'}}}} as unknown as GalleryAsset;assert.equal(backupBadge(a).state,'public');assert.equal(backupBadge({...a,device:{...a.device!,copies:{private:{state:'verified',checkedAt:1}}}}).state,'backed-up');

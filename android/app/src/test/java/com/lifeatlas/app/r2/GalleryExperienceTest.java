@@ -108,60 +108,6 @@ public class GalleryExperienceTest {
   }
 
   @Test
-  public void uncertainFacePairsRequireReviewAndRejectedMatchesStayRejected() throws Exception {
-    float[] first = GalleryCollectionsTest.vector(0), second = new float[128];
-    second[0] = .56f;
-    second[1] = (float) Math.sqrt(1 - .56 * .56);
-    var index =
-        new GalleryIndexedPhotos(
-            List.of(
-                GalleryCollectionsTest.portrait("one", "face-one", first, 10),
-                GalleryCollectionsTest.portrait("two", "face-two", second, 20)));
-    JSONObject choices = new JSONObject();
-    GalleryPeople people = new GalleryPeople(index, choices);
-    assertEquals(2, people.groups.size());
-    assertEquals(1, people.suggestions().size());
-    String pair = people.suggestions().get(0).getString("id");
-    people.edit(choices, "reject-people-match", pair, "", "", "");
-    assertEquals(0, new GalleryPeople(index, choices).suggestions().size());
-    JSONObject remapped =
-        GalleryRecovery.project("people", choices, Map.of("face-one", "face-new"));
-    assertTrue(
-        remapped
-            .getJSONObject("notSame")
-            .has(GalleryPeople.pair("candidate:face-new", "candidate:face-two")));
-    JSONObject named =
-        new JSONObject()
-            .put("people", new JSONObject().put("a", "Me").put("b", "Old duplicate"))
-            .put("assignments", new JSONObject().put("face-one", "a").put("face-two", "b"));
-    GalleryPeople.alias(named, "b", "a");
-    GalleryPeople merged = new GalleryPeople(index, named);
-    assertEquals(1, merged.groups.size());
-    assertEquals(2, merged.groups.get(0).photos.size());
-  }
-
-  @Test
-  public void faceQualityIsBoundedAndDoesNotChangeVectorsOrNames() throws Exception {
-    Bitmap flat = Bitmap.createBitmap(112, 112, Bitmap.Config.ARGB_8888);
-    flat.eraseColor(Color.GRAY);
-    assertEquals(0, GalleryFaceQuality.score(flat), .001);
-    flat.recycle();
-    JSONObject row =
-        new JSONObject()
-            .put(
-                "faces",
-                new JSONArray()
-                    .put(
-                        new JSONObject()
-                            .put("id", "face")
-                            .put("crop", "invalid")
-                            .put("embedding", new JSONArray(List.of(.1, .2)))));
-    GalleryFaceQuality.update(row);
-    assertEquals(0, row.getJSONArray("faces").getJSONObject(0).getDouble("quality"), 0);
-    assertEquals(2, row.getJSONArray("faces").getJSONObject(0).getJSONArray("embedding").length());
-  }
-
-  @Test
   public void sharingGrantsReadOnlyOriginalUrisAndEditingCopiesBytes() throws Exception {
     R2DeviceGalleryTest f = new R2DeviceGalleryTest();
     f.setup();

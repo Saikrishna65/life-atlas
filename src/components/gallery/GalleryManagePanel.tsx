@@ -3,10 +3,6 @@ import { useEffect, useState, useRef } from "react";
 import { Capacitor, registerPlugin } from "@capacitor/core";
 import { Modal } from "@/components/world/primitives";
 import { R2, bytes, storageError } from "@/lib/r2/native";
-import {
-  intelligenceStateText,
-  type GalleryIntelligenceStatus,
-} from "@/lib/gallery/intelligence";
 import type { GalleryCacheReport } from "@/lib/gallery/media-tools";
 import {
   readGalleryPreference,
@@ -20,12 +16,10 @@ const launcher = registerPlugin<{
 export default function GalleryManagePanel({
   onClose,
   onLarge,
-  onAnalysis,
   onRecovery,
 }: {
   onClose: () => void;
   onLarge: () => void;
-  onAnalysis: () => void;
   onRecovery: () => void;
 }) {
   const [nativeViewer, setNativeViewer] = useState(false);
@@ -35,20 +29,14 @@ export default function GalleryManagePanel({
       .catch(() => {});
   }, []);
   const [cache, setCache] = useState<GalleryCacheReport>(),
-    [status, setStatus] = useState<GalleryIntelligenceStatus>(),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [shortcutNotice, setShortcutNotice] = useState("");
   useGalleryBack(true, onClose, 70);
   const alive = useRef(true);
   const refresh = async () => {
-    const values = await Promise.allSettled([
-      R2.getGalleryCache(),
-      R2.getGalleryIntelligence(),
-    ]);
-    if (!alive.current) return;
-    if (values[0].status === "fulfilled") setCache(values[0].value);
-    if (values[1].status === "fulfilled") setStatus(values[1].value);
+    const value = await R2.getGalleryCache();
+    if (alive.current) setCache(value);
   };
   useEffect(() => {
     alive.current = true;
@@ -59,18 +47,7 @@ export default function GalleryManagePanel({
       .catch((e) => {
         if (alive.current) setError(storageError(e));
       });
-    const poll = setInterval(() => {
-      if (document.hidden) return;
-      void R2.getGalleryIntelligence()
-        .then((value) => {
-          if (alive.current) setStatus(value);
-        })
-        .catch(() => {});
-    }, 5000);
-    return () => {
-      alive.current = false;
-      clearInterval(poll);
-    };
+    return () => { alive.current = false; };
   }, []);
   const configure = async (
     limitMiB: number,
@@ -303,68 +280,6 @@ export default function GalleryManagePanel({
           separate small limits.
         </p>
         <button onClick={onLarge}>Review largest phone files</button>
-      </section>
-      <section aria-label="Analysis activity">
-        <h3>Analysis activity</h3>
-        <strong>
-          {status ? intelligenceStateText(status) : "Checking activity…"}
-        </strong>
-        {status && (
-          <>
-            <p>
-              {status.scanned.toLocaleString()} checked in this pass ·{" "}
-              {status.indexed.toLocaleString()} saved index records ·{" "}
-              {status.failed} need attention
-            </p>
-            <ul>
-              {(["ocr", "visual", "similar", "people"] as const)
-                .filter((key) => status[key])
-                .map((key) => (
-                  <li key={key}>
-                    {
-                      {
-                        ocr: "English text recognition",
-                        visual: "Scene search",
-                        similar: "Similar photos",
-                        people: "People grouping",
-                      }[key]
-                    }
-                  </li>
-                ))}
-            </ul>
-            <p>
-              {status.chargingOnly
-                ? "Heavy work waits for charging."
-                : "Heavy work waits for enough battery."}{" "}
-              {status.wifiOnly ? "Model downloads use Wi-Fi." : ""} New and
-              changed files are checked incrementally; unchanged results are
-              reused.
-            </p>
-            <button
-              disabled={busy}
-              onClick={() => {
-                if (status.state === "off") {
-                  onAnalysis();
-                  return;
-                }
-                setBusy(true);
-                void R2.controlGalleryIntelligence({
-                  action: status.enabled ? "pause" : "resume",
-                })
-                  .then(refresh)
-                  .catch((e) => setError(storageError(e)))
-                  .finally(() => setBusy(false));
-              }}
-            >
-              {status.state === "off"
-                ? "Set up analysis"
-                : status.enabled
-                  ? "Pause analysis"
-                  : "Resume analysis"}
-            </button>
-          </>
-        )}
-        <button onClick={onAnalysis}>Analysis preferences</button>
       </section>
       <section>
         <h3>Your recovery kit</h3>

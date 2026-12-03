@@ -23,40 +23,9 @@ interface R2Plugin {
   importAssistantArchive(): Promise<{
     data: import("../atlas-ai/storage").AtlasData;
   }>;
-  extractGalleryText(input: { id: string }): Promise<{
-    text: string;
-    blocks: {
-      text: string;
-      left: number;
-      top: number;
-      width: number;
-      height: number;
-    }[];
-  }>;
-  createGallerySticker(input: {
-    id: string;
-    x: number;
-    y: number;
-    consent: boolean;
-  }): Promise<{ token: string; path: string; width: number; height: number }>;
-  saveGallerySticker(input: { token: string }): Promise<void>;
-  copyGallerySticker(input: { token: string }): Promise<void>;
-  shareGallerySticker(input: {
-    token: string;
-    target?: "whatsapp";
-  }): Promise<void>;
-
-  saveGalleryCorrection(input: {
-    id: string;
-    label?: string;
-    query?: string;
-    relevant?: boolean;
-    clear?: boolean;
-  }): Promise<void>;
   listGalleryFavorites(input: {
     offset: number;
   }): Promise<import("../gallery/types").DevicePage>;
-  getGalleryNamedPeople(): Promise<{ people: { id: string; name: string }[] }>;
   getGalleryViewerState(input: {
     id: string;
   }): Promise<import("../gallery/media-tools").GalleryViewerState>;
@@ -114,7 +83,6 @@ interface R2Plugin {
       stage: string;
     }) => void,
   ): Promise<import("@capacitor/core").PluginListenerHandle>;
-  cancelGallerySearch(): Promise<void>;
   addListener(
     event: "galleryChanged",
     listener: () => void,
@@ -140,47 +108,6 @@ interface R2Plugin {
     key: string;
     cursor: string;
   }): Promise<import("../gallery/collections").CollectionMediaPage>;
-  getGalleryPeopleFaces(input: {
-    key: string;
-    cursor: string;
-  }): Promise<import("../gallery/collections").PeopleFacePage>;
-  getGalleryFaceThumbnail(input: {
-    faceId: string;
-  }): Promise<{ thumbnail: string }>;
-  editGalleryCollection(
-    input: import("../gallery/collections").CollectionEdit,
-  ): Promise<void>;
-  getGalleryAnalysisHealth(): Promise<
-    import("../gallery/intelligence").GalleryAnalysisReport
-  >;
-  prioritizeGalleryAnalysis(input: {
-    id: string;
-  }): Promise<{ queued: number; reason?: string }>;
-  resetGalleryAnalysisMetrics(): Promise<void>;
-  getGalleryIntelligence(): Promise<
-    import("../gallery/intelligence").GalleryIntelligenceStatus
-  >;
-  configureGalleryIntelligence(
-    input: import("../gallery/intelligence").GalleryIntelligenceSettings & {
-      approved: true;
-      peopleApproved?: boolean;
-    },
-  ): Promise<import("../gallery/intelligence").GalleryIntelligenceStatus>;
-  controlGalleryIntelligence(input: {
-    action: "pause" | "resume" | "scan" | "clear" | "retry";
-  }): Promise<import("../gallery/intelligence").GalleryIntelligenceStatus>;
-  prepareGallerySearch(): Promise<void>;
-  searchGalleryIntelligence(input: {
-    requestId?: string;
-    textOnly?: boolean;
-    query: string;
-    album: string;
-    kind: string;
-    offset: number;
-    personId?: string;
-    from?: number;
-    to?: number;
-  }): Promise<import("../gallery/types").DevicePage>;
   getDeviceTrash(input: { cursor: string }): Promise<{
     items: {
       id: string;

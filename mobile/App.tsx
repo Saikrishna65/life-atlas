@@ -37,11 +37,6 @@ const routes = [
   {pattern: /^\/secret\/apps\/?$/, params: [], Page: lazyPage(() => import("../src/app/secret/apps/page"))},
   {pattern: /^\/secret\/video\/?$/, params: [], Page: lazyPage(() => import("../src/app/secret/video/page"))},
   {
-    pattern: /^\/secret\/atlas\/?$/,
-    params: [],
-    Page: lazyPage(() => import("../src/app/secret/atlas/page")),
-  },
-  {
     pattern: new RegExp("^/secret/vault/([^/]+)/plan/?$"),
     params: ["tripId"],
     Page: lazyPage(() => import("../src/app/secret/vault/[tripId]/plan/page")),
@@ -59,18 +54,6 @@ const routes = [
     ),
   },
 
-  {
-    pattern: /^\/secret\/control-room\/intelligence\/?$/,
-    params: [],
-    Page: lazyPage(() => import("../src/app/secret/control-room/intelligence/page")),
-  },
-  {
-    pattern: /^\/secret\/control-room\/experiments\/hey-atlas\/?$/,
-    params: [],
-    Page: lazyPage(
-      () => import("../src/app/secret/control-room/experiments/hey-atlas/page"),
-    ),
-  },
   {
     pattern: /^\/secret\/control-room\/?$/,
     params: [],
@@ -166,13 +149,6 @@ const routes = [
     params: ["playlistId"],
     Page: lazyPage(
       () => import("../src/app/secret/music/playlists/[playlistId]/page"),
-    ),
-  },
-  {
-    pattern: new RegExp("^/secret/vault/([^/]+)/assistant/?$"),
-    params: ["tripId"],
-    Page: lazyPage(
-      () => import("../src/app/secret/vault/[tripId]/assistant/page"),
     ),
   },
   {

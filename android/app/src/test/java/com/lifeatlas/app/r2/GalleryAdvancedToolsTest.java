@@ -132,66 +132,6 @@ public class GalleryAdvancedToolsTest {
   }
 
   @Test
-  public void searchRuntimeIsNotExportedAndCannotCrashTheActivityProcess() throws Exception {
-    var context = RuntimeEnvironment.getApplication();
-    ServiceInfo info =
-        context
-            .getPackageManager()
-            .getServiceInfo(new ComponentName(context, GallerySearchService.class), 0);
-    assertFalse(info.exported);
-    assertTrue(info.processName.endsWith(":gallery_search"));
-    assertNotEquals(context.getApplicationInfo().processName, info.processName);
-  }
-
-  @Test
-  public void subjectRuntimeIsPrivateAndSeparateFromTheActivity() throws Exception {
-    var context = RuntimeEnvironment.getApplication();
-    ServiceInfo info =
-        context
-            .getPackageManager()
-            .getServiceInfo(new ComponentName(context, GalleryExtractionService.class), 0);
-    assertFalse(info.exported);
-    assertTrue(info.processName.endsWith(":gallery_extraction"));
-    assertNotEquals(context.getApplicationInfo().processName, info.processName);
-  }
-
-  @Test
-  public void subjectExtractionWithoutAnExplicitGestureOrActionNeverStartsInference()
-      throws Exception {
-    try {
-      GallerySubjectInference.extract(
-          RuntimeEnvironment.getApplication(), new JSONObject().put("id", "image:external:1"));
-      fail("Expected explicit extraction approval");
-    } catch (R2Exception expected) {
-      assertEquals("EXTRACTION_CONSENT_REQUIRED", expected.code);
-    }
-  }
-
-  @Test
-  public void cachedQueriesStayEncryptedAndAvoidStartingAnyRuntime() throws Exception {
-    var repo = R2TripQueueTest.repository();
-    float[] vector = new float[512];
-    vector[0] = 1;
-    JSONArray saved = new JSONArray();
-    for (float value : vector) saved.put(value);
-    String token = GallerySearchStore.token(GalleryClip.REVISION + ":my private query");
-    try (GallerySearchStore db = new GallerySearchStore(repo.store)) {
-      db.choice("query-vectors", new JSONObject().put(token, saved));
-    }
-    assertArrayEquals(
-        vector,
-        GallerySearchInference.query(
-            RuntimeEnvironment.getApplication(), repo.store, "My private query", () -> false),
-        0);
-    String disk =
-        new String(
-            java.nio.file.Files.readAllBytes(
-                new File(repo.store.directory(), "gallery-search.db").toPath()),
-            java.nio.charset.StandardCharsets.ISO_8859_1);
-    assertFalse(disk.contains("my private query"));
-  }
-
-  @Test
   public void allRotatedCropCornersRemainInsideSourceEvenWhenPanned() throws Exception {
     for (int angle : new int[] {-100, -90, -10, 0, 10, 90, 100, 180, 270})
       for (double aspect : new double[] {0, 1, .75, 16d / 9})
@@ -209,35 +149,6 @@ public class GalleryAdvancedToolsTest {
                   assertTrue(py >= -.0001 && py <= 3000.0001);
                 }
             }
-  }
-
-  @Test
-  public void separationRulesPreventRegroupingAndReferencesFollowConfirmedMerges()
-      throws Exception {
-    var index =
-        new GalleryIndexedPhotos(
-            List.of(
-                GalleryCollectionsTest.portrait(
-                    "one", "face-one", GalleryCollectionsTest.vector(0), 10),
-                GalleryCollectionsTest.portrait(
-                    "two", "face-two", GalleryCollectionsTest.vector(0), 20)));
-    JSONObject choices =
-        new JSONObject()
-            .put("people", new JSONObject().put("a", "Me").put("b", "A separate person"))
-            .put("assignments", new JSONObject().put("face-one", "a").put("face-two", "b"));
-    GalleryPeople people = new GalleryPeople(index, choices);
-    assertEquals(1, people.suggestions().size());
-    people.edit(choices, "never-people", "a", "", "b", "");
-    assertTrue(new GalleryPeople(index, choices).suggestions().isEmpty());
-    people.edit(choices, "reference-face", "b", "face-two", "", "");
-    assertEquals("face-two", choices.getJSONObject("references").getJSONArray("b").getString(0));
-    GalleryPeople.alias(choices, "b", "a");
-    assertEquals("face-two", choices.getJSONObject("references").getJSONArray("a").getString(0));
-    JSONObject restored =
-        GalleryRecovery.project(
-            "people", choices, Map.of("face-one", "new-one", "face-two", "new-two"));
-    assertEquals("new-two", restored.getJSONObject("references").getJSONArray("a").getString(0));
-    assertFalse(restored.getJSONObject("neverTogether").toString().contains("face-one"));
   }
 
   @Test
