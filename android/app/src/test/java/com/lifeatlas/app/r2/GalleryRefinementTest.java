@@ -15,78 +15,14 @@ import org.robolectric.annotation.*;
 @GraphicsMode(GraphicsMode.Mode.LEGACY)
 @SQLiteMode(SQLiteMode.Mode.LEGACY)
 public class GalleryRefinementTest {
-  @Test
-  public void userMergesNamesAndCoverCorrectionsAreUndoableAndPrivate() throws Exception {
-    var first =
-        GalleryCollectionsTest.portrait("one", "face-one", GalleryCollectionsTest.vector(0), 10);
-    var second =
-        GalleryCollectionsTest.portrait("two", "face-two", GalleryCollectionsTest.vector(1), 20);
-    var index = new GalleryIndexedPhotos(List.of(first, second));
-    JSONObject state = new JSONObject();
-    GalleryPeople initial = new GalleryPeople(index, state);
-    initial.edit(state, "name-person", initial.groups.get(0).id, "", "", "Me");
-    GalleryPeople named = new GalleryPeople(index, state);
-    String target = named.groups.stream().filter(g -> g.confirmed).findFirst().orElseThrow().id;
-    String source = named.groups.stream().filter(g -> !g.confirmed).findFirst().orElseThrow().id;
-    JSONObject before = new JSONObject(state.toString());
-    named.edit(state, "merge-people", source, "", target, "");
-    GalleryPeople merged = new GalleryPeople(index, state);
-    assertEquals(1, merged.groups.size());
-    assertEquals(2, merged.groups.get(0).photos.size());
-    merged.edit(state, "person-cover", target, "face-two", "", "");
-    assertEquals(
-        "face-two", new GalleryPeople(index, state).summaries().get(0).getString("faceId"));
-    new GalleryPeople(index, state).edit(state, "hide-person", target, "", "", "");
-    assertEquals(0, new GalleryPeople(index, state).summaries().size());
-    assertEquals(2, new GalleryPeople(index, before).groups.size());
-    assertEquals(2, index.photos.size());
+  private static JSONObject quality(long hash, double score) throws Exception {
+    JSONArray samples = new JSONArray();
+    for (int i = 0; i < 64; i++) samples.put(100);
+    return new JSONObject().put("version", GalleryPhotoQuality.VERSION)
+        .put("h", Long.toUnsignedString(hash, 16)).put("v", "0")
+        .put("score", score).put("sharpness", 80).put("aspect", 1.5)
+        .put("samples", samples).put("color", new JSONArray(List.of(.5, .5, .5)));
   }
-
-  @Test
-  public void pagedEncryptedSnapshotsSurviveReopenAndDoNotRereadPhotoAnalysis() throws Exception {
-    var repo = R2TripQueueTest.repository();
-    try (GallerySearchStore db = new GallerySearchStore(repo.store)) {
-      JSONArray cards = new JSONArray(), faces = new JSONArray(), ids = new JSONArray();
-      for (int i = 0; i < 170; i++) {
-        cards.put(new JSONObject().put("id", "group-" + i).put("title", "Private name " + i));
-        ids.put("image:external:" + i);
-        faces.put(new JSONObject().put("id", "face-" + i).put("mediaId", "image:external:" + i));
-      }
-      JSONObject groups =
-          new JSONObject()
-              .put(
-                  "person",
-                  new JSONObject()
-                      .put("ids", ids)
-                      .put("faces", faces)
-                      .put("people", new JSONArray()));
-      db.saveCollections(
-          "people",
-          new JSONObject()
-              .put("revision", db.revision())
-              .put("scope", "test")
-              .put("partial", false)
-              .put("needsAnalysis", false)
-              .put("collections", cards)
-              .put("groups", groups));
-      assertEquals(40, db.cache("people", "page:0").getJSONArray("collections").length());
-      assertEquals("80", db.cache("people", "faces:person:0").getString("cursor"));
-      assertEquals(10, db.cache("people", "media:person:160").getJSONArray("ids").length());
-      assertFalse(db.cache("people", "faces:person:0").has("people"));
-    }
-    try (GallerySearchStore reopened = new GallerySearchStore(repo.store)) {
-      assertEquals(40, reopened.cache("people", "page:40").getJSONArray("collections").length());
-      reopened.clear();
-      assertEquals(0, reopened.cache("people", "info").length());
-    }
-    String disk =
-        new String(
-            java.nio.file.Files.readAllBytes(
-                new java.io.File(repo.store.directory(), "gallery-search.db").toPath()),
-            StandardCharsets.ISO_8859_1);
-    assertFalse(disk.contains("Private name"));
-  }
-
   @Test
   public void encryptedRecoveryRoundTripsWithTheSameRecoveryKeyAndAuthenticatesPaths()
       throws Exception {
@@ -218,7 +154,7 @@ public class GalleryRefinementTest {
         new JSONObject()
             .put("media", new JSONObject().put("id", oldId).put("size", provider.original.length()))
             .put("stamp", "old-stamp")
-            .put("quality", GalleryCollectionsTest.quality(0, 80))
+            .put("quality", quality(0, 80))
             .put("text", "A remembered sign");
     JSONObject choices =
         new JSONObject()
@@ -254,82 +190,6 @@ public class GalleryRefinementTest {
       assertEquals(0, db.choice("recovery-settings").getInt("unmatched"));
     }
     assertArrayEquals(before, java.nio.file.Files.readAllBytes(provider.original.toPath()));
-  }
-
-  @Test
-  public void bulkPeopleMergeIsOneUndoableNativeEdit() throws Exception {
-    R2DeviceGalleryTest fixture = new R2DeviceGalleryTest();
-    fixture.setup();
-    GalleryIntelligence service =
-        new GalleryIntelligence(RuntimeEnvironment.getApplication(), fixture.repo.store);
-    service.writeSettings(new JSONObject().put("people", true).put("albums", new JSONArray()));
-    try (GallerySearchStore db = new GallerySearchStore(fixture.repo.store)) {
-      for (int id = 42; id <= 43; id++) {
-        JSONObject media = fixture.gallery.one("image:external:" + id);
-        JSONArray vector = new JSONArray();
-        for (float value : GalleryCollectionsTest.vector(id - 42)) vector.put((double) value);
-        db.put(
-            new JSONObject()
-                .put("media", media)
-                .put("stamp", R2DeviceGallery.stamp(media))
-                .put("faceVersion", GalleryFaceModels.VERSION)
-                .put(
-                    "faces",
-                    new JSONArray()
-                        .put(
-                            new JSONObject()
-                                .put(
-                                    "id",
-                                    GallerySearchStore.token(media.getString("id"))
-                                        + ".0.0123456789abcdef")
-                                .put("embedding", vector)
-                                .put("crop", "cHJpdmF0ZQ=="))));
-      }
-    }
-    GalleryCollections api =
-        new GalleryCollections(RuntimeEnvironment.getApplication(), service, fixture.gallery);
-    JSONArray groups = api.list("people", "").getJSONArray("collections");
-    assertEquals(2, groups.length());
-    String first = groups.getJSONObject(0).getString("id"),
-        second = groups.getJSONObject(1).getString("id");
-    api.edit(new JSONObject().put("action", "name-person").put("key", first).put("name", "Me"));
-    api.edit(
-        new JSONObject().put("action", "name-person").put("key", second).put("name", "Duplicate"));
-    groups = api.list("people", "").getJSONArray("collections");
-    String target = "", source = "";
-    for (int i = 0; i < groups.length(); i++) {
-      JSONObject g = groups.getJSONObject(i);
-      if (g.getString("title").equals("Me")) target = g.getString("id");
-      else source = g.getString("id");
-    }
-    api.edit(
-        new JSONObject()
-            .put("action", "merge-people-many")
-            .put("keys", new JSONArray().put(source).put(target))
-            .put("personId", target));
-    assertEquals(1, api.list("people", "").getJSONArray("collections").length());
-    assertEquals(
-        2, api.list("people", "").getJSONArray("collections").getJSONObject(0).getInt("count"));
-    api.edit(new JSONObject().put("action", "undo-people"));
-    assertEquals(2, api.list("people", "").getJSONArray("collections").length());
-  }
-
-  @Test
-  public void appResumeWithoutMediaChangesKeepsCollectionSnapshotsValid() throws Exception {
-    R2DeviceGalleryTest fixture = new R2DeviceGalleryTest();
-    fixture.setup();
-    GalleryIntelligence service =
-        new GalleryIntelligence(RuntimeEnvironment.getApplication(), fixture.repo.store);
-    service.writeSettings(new JSONObject().put("enabled", false));
-    assertTrue(service.refreshMediaIfChanged());
-    long before;
-    try (GallerySearchStore db = new GallerySearchStore(fixture.repo.store)) {
-      before = db.revision();
-    }
-    assertFalse(service.refreshMediaIfChanged());
-    try (GallerySearchStore db = new GallerySearchStore(fixture.repo.store)) {
-      assertEquals(before, db.revision());
-    }
   }
 
   @Test

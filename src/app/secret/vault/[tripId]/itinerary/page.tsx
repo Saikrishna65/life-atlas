@@ -344,15 +344,6 @@ export default function TripItineraryPage() {
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0">
-            <Link
-              href={`/secret/vault/${trip.id}/plan?view=assistant`}
-              className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-2xl bg-purple-50 border border-purple-200 hover:border-purple-300 text-purple-900 font-medium text-xs font-sans tracking-wide transition-colors shadow-xs"
-              title="Generate full day-by-day itinerary with AI"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-purple-600" />
-              <span>Suggest a plan</span>
-            </Link>
-
             {/* Quick Metrics Badge */}
             <div className="p-3 rounded-2xl bg-surface border border-muted flex items-center gap-4 shrink-0 shadow-soft">
               <div>

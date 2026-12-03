@@ -9,7 +9,6 @@ import {
 } from "../../src/data/demo/expeditions";
 import { memories, gallery } from "../../src/data/demo/memories";
 import { artists, albums, tracks, playlists } from "../../src/data/demo/music";
-import { conversations, workflows } from "../../src/data/demo/conversations";
 import {
   transactions,
   financeSummary,
@@ -32,8 +31,6 @@ const datasets = {
   tracks,
   albums,
   artists,
-  conversations,
-  workflows,
   activities,
   reminders,
   transactions,
@@ -49,8 +46,6 @@ const minimums = {
   tracks: 200,
   albums: 35,
   artists: 45,
-  conversations: 50,
-  workflows: 25,
   activities: 100,
   reminders: 60,
   transactions: 120,
@@ -64,7 +59,6 @@ const destinationIds = ids(destinations),
   trackIds = ids(tracks),
   artistIds = ids(artists),
   albumIds = ids(albums),
-  conversationIds = ids(conversations),
   eventIds = ids(timelineEvents);
 for (const [name, rows] of Object.entries(datasets))
   test(`${name}: required volume, stable IDs and no duplicate records`, () => {
@@ -183,25 +177,6 @@ test("music catalog and playlist durations derive from real fixture relationship
         0,
       ),
     );
-  }
-});
-test("conversations have authored responses and workflows reference the same topic", () => {
-  assert.equal(
-    new Set(conversations.map((c) => c.title)).size,
-    conversations.length,
-  );
-  for (const c of conversations) {
-    assert.equal(c.messages[0].role, "user");
-    assert.equal(c.messages[1].role, "atlas");
-    assert.ok(c.messages[1].text.length > 60);
-  }
-  for (const w of workflows) {
-    assert.ok(conversationIds.has(w.conversationId));
-    assert.equal(
-      w.topic,
-      conversations.find((c) => c.id === w.conversationId)!.topic,
-    );
-    assert.ok(w.steps.length >= 3);
   }
 });
 test("finance uses integer paise and every monthly running balance reconciles", () => {

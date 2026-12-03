@@ -30,9 +30,7 @@ export default function MobileAppBridge() {
     const backButtonListener = CapApp.addListener("backButton", () => {
       if (!window.dispatchEvent(new Event("atlas:back", { cancelable: true }))) return;
       const path = window.location.pathname;
-      if (path === "/secret/atlas" && window.history.length <= 1) {
-        window.location.replace("/secret");
-      } else if (path === "/" || path === "/secret") {
+      if (path === "/" || path === "/secret") {
         try {
           // Explicitly lock vault before exiting process
           const win = window as unknown as { __revokeLifeAtlasSecretAccess?: () => void; __lockVault?: () => void };

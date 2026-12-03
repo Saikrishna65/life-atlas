@@ -8,7 +8,6 @@ import {
   Trash2,
   Download,
   Upload,
-  Sparkles,
 } from "lucide-react";
 import type { StorageSummary } from "@/lib/r2/types";
 export default function GalleryStorageHome({
@@ -16,14 +15,12 @@ export default function GalleryStorageHome({
   pending,
   onPublic,
   onTransfers,
-  onSmartSearch,
   onRecovery,
 }: {
   summary?: StorageSummary;
   pending: number;
   onPublic: () => void;
   onTransfers: () => void;
-  onSmartSearch: () => void;
   onRecovery: () => void;
 }) {
   return (
@@ -61,16 +58,8 @@ export default function GalleryStorageHome({
           <span>
             <strong>Save names & organisation</strong>
             <small>
-              Encrypted recovery for your photo analysis and corrections
+              Encrypted recovery for your albums and organisation
             </small>
-          </span>
-          <ArrowUpRight />
-        </button>
-        <button onClick={onSmartSearch}>
-          <Sparkles />
-          <span>
-            <strong>Smart photo search</strong>
-            <small>Find scenes and words, privately on your phone</small>
           </span>
           <ArrowUpRight />
         </button>

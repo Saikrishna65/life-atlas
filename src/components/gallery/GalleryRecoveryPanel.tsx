@@ -14,8 +14,7 @@ export default function GalleryRecoveryPanel({
     [kitMessage, setKitMessage] = useState("");
   const [status, setStatus] = useState<GalleryRecoveryStatus>({}),
     [busy, setBusy] = useState(false),
-    [error, setError] = useState(""),
-    [faces, setFaces] = useState(false);
+    [error, setError] = useState("");
   useGalleryBack(true, onClose, 95);
   useEffect(() => {
     let alive = true;
@@ -58,7 +57,7 @@ export default function GalleryRecoveryPanel({
       await systemAction<unknown>(() =>
         action === "enable" || action === "disable"
           ? R2.configureGalleryRecovery({ enabled: action === "enable" })
-          : R2.controlGalleryRecovery({ action, peopleApproved: faces }),
+          : R2.controlGalleryRecovery({ action, peopleApproved: false }),
       );
       setStatus(await R2.getGalleryRecovery());
       if (action === "restore") {
@@ -82,7 +81,7 @@ export default function GalleryRecoveryPanel({
     restored: "Restore finished",
     paused: "Paused",
     off: "Automatic saving is off",
-    empty: "Analyse some photos before saving",
+    empty: "Add an album or favourite before saving",
     error: "Needs attention",
   };
   return (
@@ -93,8 +92,7 @@ export default function GalleryRecoveryPanel({
     >
       <h2>Keep the names. Keep the memories.</h2>
       <p>
-        Save your photo analysis, people names, corrections, picks and
-        favourites as encrypted metadata in your private storage. Your originals
+        Save your albums, organisation and favourites as encrypted metadata in your private storage. Your originals
         stay unchanged. Nothing goes to your public website.
       </p>
       <p>
@@ -192,54 +190,22 @@ export default function GalleryRecoveryPanel({
         )}
         {!!status.unmatched && (
           <p>
-            {status.unmatched} photos aren’t on this phone yet. Their analysis
+            {status.unmatched} photos aren’t on this phone yet. Their organisation
             is retained and reconnects when matching originals become
             accessible.
           </p>
         )}
       </div>
-      <label className="gsmart-recovery-toggle">
-        <input
-          type="checkbox"
-          checked={!!status.enabled}
-          disabled={busy}
-          onChange={(e) => void act(e.target.checked ? "enable" : "disable")}
-        />
-        Save changes automatically on unmetered Wi-Fi
-      </label>
-      <div className="gsmart-tools">
-        <button
-          disabled={busy || !status.enabled}
-          onClick={() => void act("backup")}
-        >
-          Save now
-        </button>
-        <button disabled={busy} onClick={() => void act("cancel")}>
-          Pause transfer
-        </button>
-      </div>
-      <hr />
-      <h3>Moving to this phone?</h3>
-      <label className="gsmart-recovery-toggle">
-        <input
-          type="checkbox"
-          checked={faces}
-          onChange={(e) => setFaces(e.target.checked)}
-        />
-        I want to restore my private face groups and confirmed names too.
-      </label>
       <button disabled={busy} onClick={() => void act("restore")}>
         Restore saved organisation
       </button>
       <p>
         Restore scans matching file sizes and verifies original bytes locally.
         Large libraries may take time. Existing photos and local corrections are
-        kept. Analysis pauses during restore; resume it from photo settings when
-        ready.
+        kept. Your albums and favourites remain available after restore.
       </p>
       <p>
-        Forgetting people on this phone does not erase older encrypted recovery
-        snapshots.
+        Older encrypted snapshots remain available for recovery.
       </p>
       {(error || status.error) && (
         <p role="alert">{error || storageError({ code: status.error })}</p>

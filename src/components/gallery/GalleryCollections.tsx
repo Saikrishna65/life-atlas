@@ -4,8 +4,6 @@ import {
   MapPin,
   Mountain,
   Images,
-  Users,
-  Heart,
   Star,
 } from "lucide-react";
 import Link from "next/link";
@@ -61,7 +59,7 @@ export default function GalleryCollections({
           Your accessible albums appear here after you allow photo access.
         </p>
       )}
-      <div className="gsmart-shortcuts" aria-label="Smart collections">
+      <div className="gsmart-shortcuts" aria-label="Collections">
         <button onClick={() => onSmart("albums")}>
           <Images />
           <strong>My albums</strong>
@@ -69,18 +67,6 @@ export default function GalleryCollections({
         <button onClick={onFavorites}>
           <Star />
           <strong>Favourites</strong>
-        </button>
-        <button onClick={() => onSmart("similar")}>
-          <Images />
-          <strong>Similar photos</strong>
-        </button>
-        <button onClick={() => onSmart("people")}>
-          <Users />
-          <strong>People</strong>
-        </button>
-        <button onClick={() => onSmart("memories")}>
-          <Heart />
-          <strong>Albums & memories</strong>
         </button>
       </div>
       <button

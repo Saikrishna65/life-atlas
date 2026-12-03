@@ -38,7 +38,6 @@ import {
   readGalleryPreference,
   saveGalleryPreference,
 } from "@/lib/gallery/store";
-import GalleryExtraction from "./GalleryExtraction";
 import GalleryPhotoEditor from "./GalleryPhotoEditor";
 import type {
   GalleryViewerState,
@@ -115,11 +114,9 @@ function WebPhotoViewer({
   onDownload,
   onWhatsApp,
   onTripMedia,
-  searchQuery = "",
   initialPanel,
 }: {
   initialPanel?: "info" | "more";
-  searchQuery?: string;
   items: DetailMedia[];
   selected: string;
   backupStatus?: (id: string) => string;
@@ -149,14 +146,6 @@ function WebPhotoViewer({
       alive = false;
     };
   }, []);
-  const [extract, setExtract] = useState<{
-      x: number;
-      y: number;
-      automatic?: boolean;
-    }>(),
-    [teaching, setTeaching] = useState(false),
-    [label, setLabel] = useState("");
-  useGalleryBack(teaching, () => setTeaching(false), 150);
   const [editing, setEditing] = useState(false),
     [showOriginal, setShowOriginal] = useState(false),
     [privacyShare, setPrivacyShare] = useState(false),
@@ -208,12 +197,8 @@ function WebPhotoViewer({
   const axis = useRef<"x" | "y" | undefined>(undefined);
   const quickZoom = useRef(false),
     lastTap = useRef({ at: 0, x: 0, y: 0 });
-  const holdTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
-    undefined,
-  );
   const pinchOrigin = useRef({ x: 0, y: 0, panX: 0, panY: 0 });
   const videoPositions = useRef(new Map<string, number>());
-  useEffect(() => () => clearTimeout(holdTimer.current), []);
   const [localFavourite, setLocalFavourite] = useState(false);
   useEffect(() => {
     if (onFavorite || !deviceMediaId(selected)) return;
@@ -625,37 +610,7 @@ function WebPhotoViewer({
               ) < 24;
             suppressClick.current = false;
             axis.current = undefined;
-            clearTimeout(holdTimer.current);
-            if (
-              !quickZoom.current &&
-              item.kind === "photo" &&
-              !viewingMotion &&
-              deviceMediaId(selected)
-            )
-              holdTimer.current = setTimeout(() => {
-                const image = stage.current?.querySelector<HTMLImageElement>(
-                  ".pv-slide:not([inert]) > img",
-                );
-                if (!image) return;
-                const box = containRect(
-                  image.getBoundingClientRect(),
-                  image.naturalWidth,
-                  image.naturalHeight,
-                );
-                setExtract({
-                  automatic: true,
-                  x: Math.max(
-                    0,
-                    Math.min(1, (e.clientX - box.left) / box.width),
-                  ),
-                  y: Math.max(
-                    0,
-                    Math.min(1, (e.clientY - box.top) / box.height),
-                  ),
-                });
-                suppressClick.current = true;
-              }, 500);
-          } else clearTimeout(holdTimer.current);
+          }
           if (p.length === 1)
             start.current = {
               distance: 0,
@@ -687,13 +642,6 @@ function WebPhotoViewer({
         onPointerMove={(e) => {
           if (!points.current.has(e.pointerId)) return;
           points.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-          if (
-            Math.hypot(
-              e.clientX - start.current.x,
-              e.clientY - start.current.y,
-            ) > 8
-          )
-            clearTimeout(holdTimer.current);
           const p = [...points.current.values()];
           if (
             p.length === 1 &&
@@ -754,7 +702,6 @@ function WebPhotoViewer({
           ) {
             const dx = e.clientX - start.current.x,
               dy = e.clientY - start.current.y;
-            if (Math.hypot(dx, dy) > 8) clearTimeout(holdTimer.current);
             if (!axis.current && Math.max(Math.abs(dx), Math.abs(dy)) > 10)
               axis.current =
                 Math.abs(dx) > Math.abs(dy) * 1.15
@@ -790,7 +737,6 @@ function WebPhotoViewer({
           }
         }}
         onPointerCancel={(e) => {
-          clearTimeout(holdTimer.current);
           setVertical(0);
           points.current.delete(e.pointerId);
           setDrag(0);
@@ -798,7 +744,6 @@ function WebPhotoViewer({
         }}
         onPointerUp={(e) => {
           if (!points.current.has(e.pointerId)) return;
-          clearTimeout(holdTimer.current);
           const s = start.current;
           points.current.delete(e.pointerId);
           if (
@@ -986,130 +931,6 @@ function WebPhotoViewer({
           <small>More</small>
         </button>
       </div>
-      {extract && (
-        <GalleryExtraction
-          id={selected}
-          source={item.url}
-          point={extract}
-          onClose={() => {
-            setExtract(undefined);
-            activity();
-          }}
-        />
-      )}
-      {teaching && (
-        <Modal
-          title="Teach Atlas"
-          className="gextract"
-          onClose={() => setTeaching(false)}
-        >
-          <header>
-            <h2>Teach Atlas</h2>
-            <button
-              onClick={() => setTeaching(false)}
-              aria-label="Close corrections"
-            >
-              <X />
-            </button>
-          </header>
-          <p>
-            Your corrections personalize future search. They stay encrypted on
-            your device and in an approved encrypted recovery backup.
-          </p>
-          <label>
-            Describe this photo
-            <input
-              aria-label="Photo search labels"
-              maxLength={200}
-              value={label}
-              onChange={(e) => setLabel(e.target.value)}
-              placeholder="e.g. Tungnath temple, my birthday"
-            />
-          </label>
-          <div className="gextract-actions">
-            <button
-              disabled={busy}
-              onClick={() =>
-                void perform(async () => {
-                  await R2.saveGalleryCorrection({ id: selected, label });
-                  setExtra((old) => ({
-                    id: selected,
-                    value: {
-                      ...(old?.id === selected
-                        ? old.value
-                        : { position: 0, cover: 0 }),
-                      searchLabel: label,
-                    },
-                  }));
-                  setTeaching(false);
-                  setFeedback("Saved. Atlas will remember this description.");
-                })
-              }
-            >
-              Save description
-            </button>
-            {searchQuery && (
-              <>
-                <button
-                  disabled={busy}
-                  onClick={() =>
-                    void perform(async () => {
-                      await R2.saveGalleryCorrection({
-                        id: selected,
-                        query: searchQuery,
-                        relevant: true,
-                      });
-                      setTeaching(false);
-                      setFeedback("Relevant match remembered.");
-                    })
-                  }
-                >
-                  Good match for “{searchQuery}”
-                </button>
-                <button
-                  disabled={busy}
-                  onClick={() =>
-                    void perform(async () => {
-                      await R2.saveGalleryCorrection({
-                        id: selected,
-                        query: searchQuery,
-                        relevant: false,
-                      });
-                      setTeaching(false);
-                      setFeedback(
-                        "This match will be excluded for that search.",
-                      );
-                    })
-                  }
-                >
-                  Wrong match
-                </button>
-              </>
-            )}
-            <button
-              disabled={busy}
-              onClick={() =>
-                void perform(async () => {
-                  await R2.saveGalleryCorrection({ id: selected, clear: true });
-                  setExtra((old) => ({
-                    id: selected,
-                    value: {
-                      ...(old?.id === selected
-                        ? old.value
-                        : { position: 0, cover: 0 }),
-                      searchLabel: "",
-                    },
-                  }));
-                  setLabel("");
-                  setFeedback("Search corrections cleared for this photo.");
-                })
-              }
-            >
-              Reset this photo’s search corrections
-            </button>
-          </div>
-        </Modal>
-      )}
       {actions && (
         <div
           className="pv-info-backdrop"
@@ -1124,31 +945,6 @@ function WebPhotoViewer({
             className="pv-info-panel pv-action-sheet"
             onClick={(e) => e.stopPropagation()}
           >
-            {deviceMediaId(selected) && item.kind === "photo" && (
-              <>
-                <button
-                  onClick={() => {
-                    setActions(false);
-                    setExtract({ x: 0.5, y: 0.5 });
-                  }}
-                >
-                  Extract text or create sticker
-                </button>
-                <button
-                  onClick={() => {
-                    setActions(false);
-                    setLabel(
-                      extra?.id === selected
-                        ? extra.value.searchLabel || ""
-                        : "",
-                    );
-                    setTeaching(true);
-                  }}
-                >
-                  Teach Atlas about this photo
-                </button>
-              </>
-            )}
             <header>
               <h2>{item.kind === "video" ? "Video" : "Photo"}</h2>
               <button
@@ -1486,16 +1282,6 @@ function WebPhotoViewer({
 export default function PhotoViewer(
   props: Parameters<typeof WebPhotoViewer>[0],
 ) {
-  useEffect(() => {
-    if (!nativeR2Available() || !props.selected.startsWith("image:")) return;
-    const timer = setTimeout(() => {
-      if (!document.hidden)
-        void R2.prioritizeGalleryAnalysis({ id: props.selected }).catch(
-          () => {},
-        );
-    }, 350);
-    return () => clearTimeout(timer);
-  }, [props.selected]);
   const [mode, setMode] = useState<"checking" | "native" | "web">("checking");
   const [panel, setPanel] = useState<"info" | "more">();
   const started = useRef(false),

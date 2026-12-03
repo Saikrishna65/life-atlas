@@ -1,17 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Subject extraction requires API 24 and is reached only behind the API 26+ native guard.
-         ML Kit auto-init stays disabled below API 26. -->
-    <!-- These libraries are reached only through the Android 26+ gallery bridge/worker.
-         Keep the rest of Atlas available on its existing minSdk; gate ML Kit's startup provider too. -->
-    <uses-sdk tools:overrideLibrary="ai.onnxruntime,com.google.mlkit.vision.segmentation.subject" />
-    <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <queries>
         <package android:name="com.lifeatlas.video" />
-        <intent><action android:name="android.speech.RecognitionService" /></intent>
-        <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
     </queries>
     <application
         android:allowBackup="false"
@@ -23,13 +14,7 @@
         android:supportsRtl="true"
         android:theme="@style/AppTheme">
 
-        <service android:name="com.lifeatlas.app.ai.AtlasModelDownloadService" android:exported="false" android:foregroundServiceType="dataSync" />
         <activity android:name="com.lifeatlas.app.r2.GalleryNativeViewerActivity" android:exported="false" android:theme="@style/AppTheme.NoActionBar" />
-        <service android:name="com.lifeatlas.app.r2.GalleryExtractionService" android:process=":gallery_extraction" android:exported="false" android:stopWithTask="true" />
-        <service android:name="com.lifeatlas.app.r2.GallerySearchService" android:process=":gallery_search" android:exported="false" android:stopWithTask="true" />
-        <provider android:name="com.google.mlkit.common.internal.MlKitInitProvider"
-            android:enabled="@bool/atlas_gallery_intelligence_available"
-            tools:replace="android:enabled" />
         <activity
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
             android:name=".MainActivity"
@@ -90,57 +75,6 @@
 
         <service android:name="androidx.work.impl.foreground.SystemForegroundService"
             android:foregroundServiceType="dataSync" tools:node="merge" />
-
-        <activity android:name=".wakeword.activation.AtlasGoogleBridgeActivity"
-            android:exported="false" android:excludeFromRecents="true"
-            android:theme="@style/AtlasVoiceBridgeTheme"
-            android:launchMode="singleTop" />
-        <service android:name=".wakeword.activation.AtlasGoogleBridgeService"
-            android:exported="true" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
-            android:label="@string/atlas_google_bridge_label">
-            <intent-filter><action android:name="android.accessibilityservice.AccessibilityService" /></intent-filter>
-            <meta-data android:name="android.accessibilityservice" android:resource="@xml/atlas_google_bridge_accessibility" />
-        </service>
-
-        <!-- Isolated Hey Atlas Wake-Word Feasibility Experiment Services -->
-        <service
-            android:name=".wakeword.AtlasWakeWordService"
-            android:enabled="true"
-            android:exported="false"
-            android:stopWithTask="false"
-            android:foregroundServiceType="microphone" />
-
-        <service
-            android:name=".wakeword.assistant.AtlasExperimentVoiceInteractionService"
-            android:label="Atlas (Experimental)"
-            android:permission="android.permission.BIND_VOICE_INTERACTION"
-            android:exported="true">
-            <meta-data
-                android:name="android.voice_interaction"
-                android:resource="@xml/atlas_voice_interaction_service" />
-            <intent-filter>
-                <action android:name="android.service.voice.VoiceInteractionService" />
-            </intent-filter>
-        </service>
-
-        <service
-            android:name=".wakeword.assistant.AtlasExperimentVoiceInteractionSessionService"
-            android:permission="android.permission.BIND_VOICE_INTERACTION"
-            android:exported="false" />
-
-        <service
-            android:name=".wakeword.assistant.AtlasExperimentRecognitionService"
-            android:label="Atlas (Experimental Speech)"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="android.speech.RecognitionService" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-        </service>
-
-        <receiver
-            android:name=".wakeword.OvernightSnapshotReceiver"
-            android:exported="false" />
 
         <!-- Atlas Music Android Home Screen Widget Provider -->
         <receiver
@@ -208,7 +142,6 @@
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />

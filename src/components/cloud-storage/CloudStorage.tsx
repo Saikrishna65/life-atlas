@@ -1315,7 +1315,7 @@ export default function CloudStorage() {
               <p>
                 Your phone secures encryption keys automatically. Save a
                 recovery file somewhere independent of this phone; it contains
-                the key for private media and encrypted assistant archives, but
+                the key for private media and older encrypted archives, but
                 no R2 access credentials.
               </p>
               <span className="r2-badge">

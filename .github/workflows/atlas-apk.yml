@@ -1,7 +1,7 @@
 name: Build Atlas APK
 on:
   push:
-    branches: ['build/atlas-google-messages-*']
+    branches: ['build/atlas-google-messages-*', 'fix/remove-atlas-ai']
   workflow_dispatch:
 permissions:
   contents: read

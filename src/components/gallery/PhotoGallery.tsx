@@ -5,7 +5,6 @@ import { useGalleryActivity } from "@/lib/gallery/use-gallery-activity";
 import {
   localPerformance,
   performanceNow,
-  measureOperation,
 } from "@/lib/performance/metrics";
 import { useGalleryScroll } from "@/lib/gallery/use-gallery-scroll";
 import { GalleryPageCache } from "@/lib/gallery/page-cache";
@@ -90,7 +89,6 @@ import "./photos.css";
 import GalleryCollections from "./GalleryCollections";
 import GalleryStorageHome from "./GalleryStorageHome";
 import "./gallery-workspace.css";
-import "./gallery-intelligence.css";
 import type {
   CollectionKind,
   SmartCollection,
@@ -101,11 +99,6 @@ const GalleryRecoveryPanel = dynamic(() => import("./GalleryRecoveryPanel"), {
 });
 const GallerySmartCollections = dynamic(
   () => import("./GallerySmartCollections"),
-  { ssr: false },
-);
-import type { GalleryIntelligenceStatus } from "@/lib/gallery/intelligence";
-const GalleryIntelligencePanel = dynamic(
-  () => import("./GalleryIntelligencePanel"),
   { ssr: false },
 );
 const GalleryPlaces = dynamic(() => import("./GalleryPlaces"), { ssr: false });
@@ -178,28 +171,11 @@ export default function PhotoGallery() {
     ),
     [collectionOpen, setCollectionOpen] = useState(false),
     [searchOpen, setSearchOpen] = useState(false);
-  const [intelligence, setIntelligence] = useState<GalleryIntelligenceStatus>();
-  const [intelligenceOpen, setIntelligenceOpen] = useState(false);
   const [recoveryOpen, setRecoveryOpen] = useState(false);
   const [albumSelection, setAlbumSelection] = useState<string[] | undefined>();
   const [smartMode, setSmartMode] = useState<CollectionKind>();
   const [curated, setCurated] = useState<SmartCollection>();
   const [pageCache] = useState(() => new GalleryPageCache());
-  const [analysisGoal, setAnalysisGoal] = useState<"similar" | "people">();
-  const [searchMode, setSearchMode] = useState<"files" | "smart">("files");
-  useEffect(() => {
-    if (!supported) return;
-    let alive = true;
-    void Promise.resolve()
-      .then(() => R2.getGalleryIntelligence())
-      .then((value) => {
-        if (alive) setIntelligence(value);
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, [supported, revision]);
   useGalleryBack(
     selectionMore || assigning || !!detail || websiteControls || drawer,
     () => {
@@ -237,32 +213,6 @@ export default function PhotoGallery() {
       window.removeEventListener("atlas:gallery-restored", restored);
     };
   }, [supported]);
-  const analysisState = intelligence?.state;
-  useEffect(() => {
-    if (
-      !supported ||
-      !analysisState ||
-      ["ready", "off", "paused", "error"].includes(analysisState)
-    )
-      return;
-    let alive = true;
-    const stopPolling = visiblePoll(() => {
-      return R2.getGalleryIntelligence()
-        .then((v) => {
-          if (!alive) return;
-          setIntelligence(v);
-          if (v.state === "ready") {
-            setRevision((n) => n + 1);
-            window.dispatchEvent(new Event("atlas:gallery-analysis"));
-          }
-        })
-        .catch(() => {});
-    }, 4000);
-    return () => {
-      alive = false;
-      stopPolling();
-    };
-  }, [supported, analysisState]);
   const dragPick = useRef<{
     active: boolean;
     seen: Set<string>;
@@ -391,7 +341,6 @@ export default function PhotoGallery() {
       !(
         workspace === "organize" ||
         searchOpen ||
-        intelligenceOpen ||
         albumSelection
       )
     )
@@ -411,7 +360,6 @@ export default function PhotoGallery() {
     revision,
     workspace,
     searchOpen,
-    intelligenceOpen,
     albumSelection,
   ]);
   useEffect(() => {
@@ -430,26 +378,9 @@ export default function PhotoGallery() {
         checkedPublications.current.delete(trip.id);
       });
   }, [tripFilter, trips]);
-  const [namedPeople, setNamedPeople] = useState<
-      { id: string; name: string }[]
-    >([]),
-    [personFilter, setPersonFilter] = useState("");
-  useEffect(() => {
-    if (!searchOpen || !supported) return;
-    let alive = true;
-    void Promise.resolve()
-      .then(() => R2.getGalleryNamedPeople())
-      .then((value) => {
-        if (alive) setNamedPeople(value.people);
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, [searchOpen, supported, revision]);
   const suggestedSearch = useMemo(
-    () => gallerySearchIntent(query, trips, new Date(), namedPeople),
-    [query, trips, namedPeople],
+    () => gallerySearchIntent(query, trips, new Date()),
+    [query, trips],
   );
   const [manageOpen, setManageOpen] = useState(false);
   const [galleryTheme, setGalleryTheme] = useState("paper");
@@ -459,59 +390,6 @@ export default function PhotoGallery() {
       if (["paper", "mist", "sand"].includes(value)) setGalleryTheme(value);
     }).catch(() => {});
   }, []);
-  useEffect(() => {
-    if (
-      !searchOpen ||
-      searchMode !== "smart" ||
-      !supported ||
-      !intelligence?.visual
-    )
-      return;
-    void Promise.resolve()
-      .then(() => R2.prepareGallerySearch())
-      .catch(() => {});
-  }, [searchOpen, searchMode, supported, intelligence?.visual]);
-  const [smartSubmitted, setSmartSubmitted] = useState("");
-  const searchToken = useRef("");
-  const progressToken = useRef("");
-  useEffect(() => {
-    deviceGeneration.current++;
-    searchToken.current = "";
-    if (searchMode !== "smart") return;
-    void Promise.resolve()
-      .then(() => R2.cancelGallerySearch())
-      .catch(() => {});
-    const timer = setTimeout(() => setSmartSubmitted(query.trim()), 180);
-    return () => clearTimeout(timer);
-  }, [query, searchMode]);
-  useEffect(() => {
-    if (!supported) return;
-    let alive = true;
-    const handle = R2.addListener("gallerySearchResults", (event) => {
-      if (alive && event.requestId === searchToken.current) {
-        if (progressToken.current !== event.requestId) {
-          progressToken.current = event.requestId;
-          setItems(event.items);
-        } else
-          setItems((old) =>
-            [
-              ...new Map(
-                [...old, ...event.items].map((media) => [media.id, media]),
-              ).values(),
-            ].slice(0, 80),
-          );
-        setNotice(
-          event.stage === "text"
-            ? "Finding visual matches…"
-            : "Refining matches…",
-        );
-      }
-    });
-    return () => {
-      alive = false;
-      void handle.then((h) => h.remove()).catch(() => {});
-    };
-  }, [supported]);
   const pageKey = JSON.stringify([
     view,
     slot,
@@ -521,18 +399,15 @@ export default function PhotoGallery() {
     album,
     favoritesOnly,
     favoritesOnly ? favorites : [],
-    personFilter,
     dateFrom,
     dateTo,
     curated?.id,
     smartMode,
-    searchMode,
   ]);
   useGalleryScroll(
     JSON.stringify([
       workspace,
       collectionOpen,
-      smartMode,
       pageKey,
       tripFilter,
       placeFilter,
@@ -546,15 +421,7 @@ export default function PhotoGallery() {
   const requestDevice = useCallback(
     async (next: string, append = false) => {
       if (!supported || access.status === "denied") return;
-      if (
-        searchMode === "smart" &&
-        query.trim() &&
-        smartSubmitted !== query.trim()
-      )
-        return;
       const generation = ++deviceGeneration.current;
-      const token = crypto.randomUUID();
-      searchToken.current = token;
       if (favoritesOnly && favorites.length === 0) {
         setItems([]);
         setCursor("");
@@ -565,70 +432,16 @@ export default function PhotoGallery() {
       setLoading(true);
       const requestedAt = performanceNow();
       try {
-        const smart =
-          ((searchMode === "smart" && !!query.trim()) || !!personFilter) &&
-          kind !== "video";
-        const findSmart = async () => {
-          const input = {
-            query,
-            requestId: token,
-            album,
-            kind,
-            offset: next ? Number(next) : 0,
-            personId: personFilter,
-            from: dateFrom ? new Date(dateFrom + "T00:00:00").getTime() : 0,
-            to: dateTo ? new Date(dateTo + "T23:59:59.999").getTime() : 0,
-          };
-          // Saved text/labels appear first. Only a settled query invokes the visual encoder.
-          const quick = await measureOperation("search-local", () =>
-            R2.searchGalleryIntelligence({ ...input, textOnly: true }),
-          );
-          if (
-            generation !== deviceGeneration.current ||
-            !query.trim() ||
-            intelligence?.visual === false ||
-            intelligence?.modelReady === false
-          )
-            return quick;
-          if (!append) setItems(quick.items);
-          setNotice("Looking for visual matches…");
-          await new Promise((resolve) => setTimeout(resolve, 250));
-          if (generation !== deviceGeneration.current) return quick;
-          return measureOperation("search-visual", () => R2.searchGalleryIntelligence(input));
-        };
         const page = favoritesOnly
           ? await R2.listGalleryFavorites({ offset: next ? Number(next) : 0 })
           : view === "curated" && curated
-            ? await R2.getGalleryCollectionMedia({
-                kind:
-                  smartMode === "albums"
-                    ? "albums"
-                    : curated.kind === "similar"
-                      ? "similar"
-                      : curated.kind === "people"
-                        ? "people"
-                        : "memories",
-                key: curated.id,
-                cursor: next,
-              })
-            : smart
-              ? await findSmart()
-              : await R2.listDeviceMedia({
-                  cursor: next,
-                  query,
-                  kind,
-                  album,
-                  order:
-                    order === "largest"
-                      ? "largest"
-                      : order === "oldest"
-                        ? "oldest"
-                        : "newest",
-                  from: dateFrom
-                    ? new Date(dateFrom + "T00:00:00").getTime()
-                    : 0,
-                  to: dateTo ? new Date(dateTo + "T23:59:59.999").getTime() : 0,
-                });
+            ? await R2.getGalleryCollectionMedia({kind: "albums", key: curated.id, cursor: next})
+            : await R2.listDeviceMedia({
+                cursor: next, query, kind, album,
+                order: order === "largest" ? "largest" : order === "oldest" ? "oldest" : "newest",
+                from: dateFrom ? new Date(dateFrom + "T00:00:00").getTime() : 0,
+                to: dateTo ? new Date(dateTo + "T23:59:59.999").getTime() : 0,
+              });
         if (generation !== deviceGeneration.current) return;
         localPerformance.record(
           view === "curated" ? "collection" : append ? "gallery-next-page" : "gallery-first-page",
@@ -645,8 +458,7 @@ export default function PhotoGallery() {
           pageCache.put(pageKey, { ...page, items: records }, revision);
           return records;
         });
-        if (smart) setNotice(page.notice || "");
-        else if (page.notice) setNotice(page.notice);
+        if (page.notice) setNotice(page.notice);
         setCursor(page.cursor);
         setHasMore(!page.complete);
       } catch (e) {
@@ -662,13 +474,8 @@ export default function PhotoGallery() {
       kind,
       album,
       order,
-      searchMode,
-      smartSubmitted,
-      intelligence?.visual,
-      intelligence?.modelReady,
       favoritesOnly,
       favorites,
-      personFilter,
       view,
       curated,
       smartMode,
@@ -692,14 +499,13 @@ export default function PhotoGallery() {
           setLoading(false);
         } else void requestDevice("");
       },
-      !saved && query.trim() && searchMode !== "smart" ? 120 : 0,
+      !saved && query.trim() ? 120 : 0,
     );
     return () => {
       clearTimeout(timer);
       generation.current++;
-      searchToken.current = "";
     };
-  }, [requestDevice, revision, view, pageCache, pageKey, searchMode, query]);
+  }, [requestDevice, revision, view, pageCache, pageKey, query]);
   const requestCloud = useCallback(
     async (next: string, append = false) => {
       if (!supported) return;
@@ -821,13 +627,6 @@ export default function PhotoGallery() {
       }
       return true;
     });
-    if (
-      view !== "cloud" &&
-      searchMode === "smart" &&
-      query.trim() &&
-      kind !== "video"
-    )
-      return result;
     return order === "largest"
       ? [...result].sort((a, b) => b.size - a.size)
       : order === "name"
@@ -854,19 +653,12 @@ export default function PhotoGallery() {
     order,
     dateFrom,
     dateTo,
-    searchMode,
   ]);
   const layout = useGalleryLayout(
     assets,
     columns,
     grid,
-    (order === "newest" || order === "oldest") &&
-      !(
-        view !== "cloud" &&
-        searchMode === "smart" &&
-        query.trim() &&
-        kind !== "video"
-      ),
+    order === "newest" || order === "oldest",
     view + String(filtersOpen) + workspace + String(collectionOpen),
     !!viewer,
   );
@@ -955,14 +747,9 @@ export default function PhotoGallery() {
       selecting ||
       !!detail ||
       assigning ||
-      intelligenceOpen ||
       drawer ||
       websiteControls,
     () => {
-      if (intelligenceOpen) {
-        setIntelligenceOpen(false);
-        return;
-      }
       if (assigning) {
         setAssigning(false);
         return;
@@ -1241,8 +1028,7 @@ export default function PhotoGallery() {
                 setKind("all");
                 setStatus("all");
                 setFavoritesOnly(false);
-                setPersonFilter("");
-                setDateFrom("");
+                    setDateFrom("");
                 setDateTo("");
               }
             }}
@@ -1328,20 +1114,14 @@ export default function PhotoGallery() {
             setWorkspace("photos");
             setView("device");
             setOrder("largest");
-            setSearchMode("files");
             setQuery("");
             setFavoritesOnly(false);
-            setPersonFilter("");
             setStatus("all");
             setDateFrom("");
             setDateTo("");
             setTripFilter("");
             setPlaceFilter("");
             setAlbum("");
-          }}
-          onAnalysis={() => {
-            setManageOpen(false);
-            setIntelligenceOpen(true);
           }}
           onRecovery={() => {
             setManageOpen(false);
@@ -1358,21 +1138,6 @@ export default function PhotoGallery() {
           }}
         />
       )}
-      {intelligenceOpen && (
-        <GalleryIntelligencePanel
-          albums={allAlbums}
-          initialFeature={analysisGoal}
-          onChange={(value) => {
-            setIntelligence(value);
-            if (!value.indexed) setSearchMode("files");
-            setRevision((r) => r + 1);
-          }}
-          onClose={() => {
-            setIntelligenceOpen(false);
-            setRevision((r) => r + 1);
-          }}
-        />
-      )}
       {searchOpen && browsing && (
         <label className="gw-search">
           <Search size={19} />
@@ -1386,32 +1151,10 @@ export default function PhotoGallery() {
             autoFocus
             type="search"
             aria-label="Search gallery"
-            placeholder={
-              searchMode === "smart" && kind !== "video"
-                ? "Describe a photo or find words inside…"
-                : "Search filenames…"
-            }
+            placeholder="Search filenames…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && searchMode === "smart") {
-                setSmartSubmitted(query.trim());
-                setRevision((v) => v + 1);
-              }
-            }}
           />
-          {searchMode === "smart" && (
-            <button
-              aria-label="Run smart search"
-              disabled={!query.trim() || loading}
-              onClick={() => {
-                setSmartSubmitted(query.trim());
-                setRevision((v) => v + 1);
-              }}
-            >
-              Search
-            </button>
-          )}
           <button
             aria-label="Close search"
             onClick={() => {
@@ -1437,10 +1180,6 @@ export default function PhotoGallery() {
                 setTripFilter(suggestedSearch.tripId || "");
                 setPlaceFilter(suggestedSearch.placeId || "");
                 setQuery(suggestedSearch.text);
-                setPersonFilter(suggestedSearch.personId || "");
-                if (suggestedSearch.personId) setKind("photo");
-                if (suggestedSearch.personId) setSearchMode("smart");
-                setSmartSubmitted(suggestedSearch.text);
                 setNotice(
                   `Searching ${suggestedSearch.labels.join(" · ")}. Change or clear these in view options.`,
                 );
@@ -1450,75 +1189,10 @@ export default function PhotoGallery() {
             </button>
           </div>
         )}
-      {searchOpen && browsing && view !== "cloud" && (
-        <div className="gi-search-mode" aria-label="Search type">
-          <button
-            aria-pressed={searchMode === "files"}
-            onClick={() => setSearchMode("files")}
-          >
-            Filenames
-          </button>
-          <button
-            aria-pressed={searchMode === "smart"}
-            onClick={() => {
-              if (
-                !intelligence?.indexed ||
-                !(intelligence.ocr || intelligence.visual)
-              )
-                setIntelligenceOpen(true);
-              else setSearchMode("smart");
-            }}
-          >
-            Smart search
-          </button>
-          <button onClick={() => setIntelligenceOpen(true)}>
-            Search settings
-          </button>
-          {searchMode === "smart" && (
-            <small>
-              {kind === "video"
-                ? "Videos use filename search. Photo analysis is available for photos only."
-                : `Searching ${intelligence?.indexed.toLocaleString() || 0} analyzed photos${intelligence?.visual ? " by scene and text" : " by text"}. Switch to filenames to search files not analyzed yet. Results are ranked by relevance.`}
-            </small>
-          )}
-        </div>
-      )}
-      {searchOpen && namedPeople.length > 0 && view !== "cloud" && (
-        <label className="gi-person-filter">
-          Person
-          <select
-            aria-label="Search a confirmed person"
-            value={personFilter}
-            onChange={(e) => {
-              setPersonFilter(e.target.value);
-              if (e.target.value) setKind("photo");
-              setSearchMode("smart");
-              setSmartSubmitted(query.trim());
-            }}
-          >
-            <option value="">Anyone</option>
-            {namedPeople.map((p) => (
-              <option value={p.id} key={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
       {browsing &&
         view !== "cloud" &&
-        (personFilter || dateFrom || dateTo || tripFilter) && (
+        (dateFrom || dateTo || tripFilter) && (
           <div className="pg-active-filters" aria-label="Active photo filters">
-            {personFilter && (
-              <button
-                aria-label="Clear person filter"
-                onClick={() => setPersonFilter("")}
-              >
-                {namedPeople.find((p) => p.id === personFilter)?.name ||
-                  "Person"}
-                <X size={13} />
-              </button>
-            )}
             {(dateFrom || dateTo) && (
               <button
                 aria-label="Clear date filter"
@@ -1561,12 +1235,10 @@ export default function PhotoGallery() {
               setWorkspace(section);
               setSmartMode(undefined);
               setCurated(undefined);
-              setAnalysisGoal(undefined);
               setKind("all");
               setStatus("all");
               setFavoritesOnly(false);
-              setPersonFilter("");
-              setDateFrom("");
+                setDateFrom("");
               setDateTo("");
               setCollectionOpen(false);
               setView("device");
@@ -1637,12 +1309,7 @@ export default function PhotoGallery() {
       )}
       {workspace === "organize" && !collectionOpen && smartMode && (
         <GallerySmartCollections
-          mode={smartMode}
           revision={revision}
-          onSettings={(feature) => {
-            setAnalysisGoal(feature);
-            setIntelligenceOpen(true);
-          }}
           onChanged={() => setRevision((value) => value + 1)}
           onOpen={(collection) => {
             deviceGeneration.current++;
@@ -1658,9 +1325,7 @@ export default function PhotoGallery() {
             setQuery("");
             setSearchOpen(false);
             setFiltersOpen(false);
-            setSearchMode("files");
             setFavoritesOnly(false);
-            setPersonFilter("");
             setDateFrom("");
             setDateTo("");
             setTripFilter("");
@@ -1677,10 +1342,6 @@ export default function PhotoGallery() {
           summary={summary}
           pending={pending.length}
           onRecovery={() => setRecoveryOpen(true)}
-          onSmartSearch={() => {
-            setAnalysisGoal(undefined);
-            setIntelligenceOpen(true);
-          }}
           onPublic={() => {
             setView("cloud");
             setSlot("public");
@@ -1936,8 +1597,7 @@ export default function PhotoGallery() {
                             setOrder("newest");
                             setAlbum("");
                             setFavoritesOnly(false);
-                            setPersonFilter("");
-                            setDateFrom("");
+                                            setDateFrom("");
                             setDateTo("");
                           }}
                         >
@@ -2531,7 +2191,6 @@ export default function PhotoGallery() {
               </>
             ) : null;
           }}
-          searchQuery={searchMode === "smart" ? query : ""}
           favorite={favorites.includes(viewer)}
           onFavorite={(id) => favorite(id)}
           onAlbum={

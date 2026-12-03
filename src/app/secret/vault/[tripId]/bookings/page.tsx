@@ -538,15 +538,6 @@ export default function TripBookingsPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <Link
-              href={`/secret/vault/${trip.id}/plan?view=assistant&tool=parser`}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-purple-500/10 border border-purple-500/30 hover:border-purple-400 text-purple-300 font-medium text-xs font-sans tracking-wide transition-colors"
-              title="Parse raw ticket confirmation SMS or email"
-            >
-              <Ticket className="w-3.5 h-3.5 text-purple-400" />
-              <span>Paste a ticket</span>
-            </Link>
-
             <button
               onClick={() => handleOpenUploadModal()}
               className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 hover:border-emerald-400 text-emerald-300 font-medium text-xs font-sans tracking-wide transition-colors cursor-pointer"
