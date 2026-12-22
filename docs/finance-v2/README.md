@@ -31,3 +31,6 @@ This is source integration, not a device-tested release. The native SMS receiver
 - Ask My Money can show category spending increases against the preceding equal-duration period. Increases are not asserted to be budget breaches.
 - Legacy shared recovery codes are no longer embedded as plaintext in the cloud client; deny-only digests retain rejection of retired codes, including formatting variants. Existing stored links and backups are preserved. No credentials or remote data are rotated or deleted. Existing public Git history is unchanged, and the owner should rotate any formerly exposed active keys.
 - Cloud uploads mark a not-yet-ready connection ready only after a successful upload; revision conflict protection remains. The existing encrypted snapshot path is retained. New native Google authentication, production Neon row-level sync and device-tested notifications are still not complete.
+
+### Launcher identity
+Atlas Finance uses a custom deep-emerald Atlas A and mint upward cash-flow motif. Its independent Android package has an adaptive launcher icon (API 26+) and monochrome layer (API 33+) for supported themed launchers, with the legacy drawable retained for shortcuts and older Android releases. The main Atlas application launcher icon is unchanged.
