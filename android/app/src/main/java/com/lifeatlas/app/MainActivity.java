@@ -44,6 +44,7 @@ public class MainActivity extends BridgeActivity {
     protected void load() {
         String route = "com.lifeatlas.finance".equals(getPackageName()) ? "/secret/finance" : null;
         Intent launch = getIntent();
+        if (isFinanceAccountReturn(launch)) route = "/secret/finance/cloud";
         if (launch != null && Intent.ACTION_MAIN.equals(launch.getAction()) && launch.getComponent() != null)
             if (route == null) route = LaunchRoutes.launcherRoute(launch.getComponent().getClassName());
         if (launch != null && "com.lifeatlas.app.OPEN_MODULE".equals(launch.getAction()))
@@ -59,6 +60,7 @@ public class MainActivity extends BridgeActivity {
         if ("com.lifeatlas.finance".equals(getPackageName())) {
             registerPlugin(AtlasFileExportPlugin.class);
             registerPlugin(KotakNotificationTrackerPlugin.class);
+            registerPlugin(FinanceAccountPlugin.class);
         } else {
         registerPlugin(AtlasModelsPlugin.class);
         registerPlugin(AtlasLocalAIPlugin.class);
@@ -154,8 +156,16 @@ public class MainActivity extends BridgeActivity {
         handleSendIntent(intent);
     }
 
+    private boolean isFinanceAccountReturn(Intent intent) {
+        return "com.lifeatlas.finance".equals(getPackageName()) && intent != null
+            && Intent.ACTION_VIEW.equals(intent.getAction()) && intent.getData() != null
+            && "com.lifeatlas.finance".equals(intent.getData().getScheme())
+            && "account".equals(intent.getData().getHost());
+    }
+
     private void handleSendIntent(Intent intent) {
         if (intent == null) return;
+        if (isFinanceAccountReturn(intent)) { pendingTargetRoute = "/secret/finance/cloud"; dispatchPendingRoute(); return; }
         String action = intent.getAction();
         String type = intent.getType();
         if ("com.lifeatlas.app.OPEN_MODULE".equals(action)) {

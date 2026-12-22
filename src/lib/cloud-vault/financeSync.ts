@@ -7,7 +7,7 @@ export function beginFinanceAutomaticCloudSync() {
   let active = true;
   const eligible = () => {
     const link = getCloudLink();
-    return active && link?.ready && link.automatic && navigator.onLine !== false && !isControlRestoreActive();
+    return active && link?.accountManaged && link.ready && link.automatic && navigator.onLine !== false && !isControlRestoreActive();
   };
   const schedule = () => {
     if (timer) clearTimeout(timer);
