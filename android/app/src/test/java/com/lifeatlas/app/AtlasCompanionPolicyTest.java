@@ -4,8 +4,13 @@ import static org.junit.Assert.*;
 
 import org.json.*;
 import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
 
 /** Pure native policy tests: no Android UI, network, installation or personal data. */
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 28)
 public class AtlasCompanionPolicyTest {
   private JSONObject entry() throws Exception {
     String base = "https://github.com/Saikrishna65/life-atlas/releases/download/atlas-video-1/";

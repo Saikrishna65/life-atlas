@@ -1,0 +1,6 @@
+# Atlas credential vault
+The browser account page links to `/secret/account/credentials`. Sign in using the existing owner-restricted Google account. Save or replace Grok, Gemini, OpenAI, Neon AI Gateway, private/public R2, Cloudflare or AWS credentials. The list returns only provider and update date. Restore requires an explicit request and keeps values in temporary page memory for 60 seconds; copy into the intended service settings. No API key values are bundled with APKs or written to browser storage. Finance bearer tokens are rejected.
+
+Neon stores authenticated AES-256-GCM ciphertext keyed by account subject and provider, using a domain-separated key derived from the existing account master key. Never rotate that key without a deliberate data migration. Keep DATABASE_URL, ATLAS_ACCOUNT_MASTER_KEY and Google OAuth bootstrap configuration in Vercel. No service keys are seeded, imported from old device storage, or automatically wired into existing native providers by this change. Existing native R2 and voice settings are separate. Removing the saved record does not revoke the provider credential or remove database history.
+
+Apply the additive Prisma migration first; verify against an isolated branch and then production. Existing Finance and media records need no changes. Never enter keys in chat or commit them.

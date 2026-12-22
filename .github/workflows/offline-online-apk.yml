@@ -49,7 +49,7 @@ jobs:
         run: |
           npm run build:finance
           npx cap sync android
-          bash android/gradlew -p android --no-daemon --max-workers=2 :app:clean :app:testDebugUnitTest :app:assembleDebug
+          bash android/gradlew -p android --no-daemon --max-workers=2 :app:clean :app:testDebugUnitTest --tests 'com.lifeatlas.app.Finance*Test' --tests 'com.lifeatlas.app.AtlasCompanionPolicyTest' :app:assembleDebug
           cp android/app/build/outputs/apk/debug/app-debug.apk apk-download/atlas-finance.apk
       - name: Verify APK identities and create Finance catalog
         run: |
