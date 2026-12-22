@@ -187,6 +187,11 @@ describe("Atlas Finance: Smart Categorization Engine", () => {
       });
       assert.ok(futureSugg);
       assert.strictEqual(futureSugg.categoryId, "cat_food_dining");
+      const corrected = await service.learnUserCorrection(sampleTxn,"cat_shopping");
+      assert.equal(corrected.id,userRule.id);
+      assert.equal(corrected.matchType,"exact");
+      assert.equal((await service.suggestCategory({merchant:"Cafe Coffee Day",direction:"outflow"}))?.categoryId,"cat_shopping");
+      assert.notEqual((await service.suggestCategory({merchant:"Cafe Coffee Day unrelated shop",direction:"outflow"}))?.categoryId,"cat_shopping");
     });
 
     test("rejects learning rule if category direction contradicts transaction direction", async () => {

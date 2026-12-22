@@ -270,6 +270,11 @@ describe("Atlas Finance: Kotak Notification Tracking Service", () => {
       assert.equal((await uow.transactions.query({})).length,1);
       await trackingService.processRawEvents([{...direct,id:"unknown",text:direct.text.replace("SWIGGY","Unknown Person").replace("429182736452","429182736453")}]);
       assert.equal(trackingService.getReviewQueue().length,1);
+      await trackingService.processRawEvents([{...direct,id:"classifier",text:direct.text.replace("SWIGGY","DOMINOES").replace("429182736452","429182736454")}]);
+      assert.equal((await uow.transactions.query({})).length,1);
+      const classified=trackingService.getReviewQueue().find(r=>r.rawEventId==="classifier");
+      assert.equal(classified?.suggestedCategoryId,"cat_food_dining");
+      assert.match(classified?.categoryExplanation||"",/Local merchant suggestion/);
     } finally { if(previous)Object.defineProperty(globalThis,"localStorage",previous);else Reflect.deleteProperty(globalThis,"localStorage"); }
   });
 });

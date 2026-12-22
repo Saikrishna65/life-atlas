@@ -337,7 +337,7 @@ export class NotificationTrackingService {
           description: raw.text, merchant: parsed.merchantOrBeneficiary,
           amountPaise: parsed.amountPaise, direction: parsed.direction,
         });
-        if (suggestion) { categoryId = suggestion.categoryId; ruleConfidence = suggestion.ruleMatched ? suggestion.confidence : 0; explanation = suggestion.ruleMatched ? `Rule matched: ${suggestion.ruleMatched}` : "Matched a merchant rule"; }
+        if (suggestion) { categoryId = suggestion.categoryId; ruleConfidence = suggestion.ruleMatched ? suggestion.confidence : 0; explanation = suggestion.ruleMatched ? `Rule matched: ${suggestion.ruleMatched}` : "Local merchant suggestion; verify before approving."; }
       } catch { /* Review remains available when categorisation fails. */ }
       // Explicitly opted-in, reference-backed purchases with an exact account mask and a confident local rule.
       // Transfers, repayments, refunds, salary and unknown categories stay in review to avoid false accounting.
@@ -576,12 +576,13 @@ export class NotificationTrackingService {
     accountId: ID,
     categoryId?: ID,
     sharedSplit?: TransactionSplit,
-    sharedRepayment?: RepaymentSelection
+    sharedRepayment?: RepaymentSelection,
+    rememberMerchant = false
   ): Promise<void> {
-    return this.serialize(() => this.recordReviewedItem(itemId, accountId, categoryId, sharedSplit, sharedRepayment));
+    return this.serialize(() => this.recordReviewedItem(itemId, accountId, categoryId, sharedSplit, sharedRepayment, rememberMerchant));
   }
 
-  private async recordReviewedItem(itemId: string, accountId: ID, categoryId?: ID, sharedSplit?: TransactionSplit, sharedRepayment?: RepaymentSelection): Promise<void> {
+  private async recordReviewedItem(itemId: string, accountId: ID, categoryId?: ID, sharedSplit?: TransactionSplit, sharedRepayment?: RepaymentSelection, rememberMerchant = false): Promise<void> {
     const item = this.reviewQueue.find((i) => i.id === itemId);
     if (!item || item.status !== "pending") return;
 
@@ -602,7 +603,7 @@ export class NotificationTrackingService {
     }
     const approvedCategory = categoryId || item.suggestedCategoryId;
     if (!approvedCategory && !sharedRepayment) throw new Error("Select a category before approval.");
-    await this.transactionService.recordTransaction({
+    const recorded = await this.transactionService.recordTransaction({
       accountId,
       paymentKind: item.parsedTransaction.paymentKind,
       currency: "INR",
@@ -623,6 +624,10 @@ export class NotificationTrackingService {
       notes: `[Auto-tracked from ${item.parsedTransaction.sourceType.toUpperCase()} - User Approved]`,
     });
 
+    if (rememberMerchant && approvedCategory && !sharedRepayment && item.parsedTransaction.paymentKind === "purchase") {
+      try { await this.categorizationService.learnUserCorrection(recorded, approvedCategory); }
+      catch { /* A saved ledger entry must never be retried because rule learning failed. */ }
+    }
     item.status = "approved";
     this.processedFingerprints.add(item.parsedTransaction.normalizedFingerprint);
     const plugin = this.nativePluginOverride ?? getNativePlugin();

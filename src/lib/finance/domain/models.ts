@@ -29,6 +29,8 @@ export type AccountType = "bank" | "cash" | "savings" | "credit" | "other";
 export type AccountStatus = "active" | "archived";
 
 export interface AccountMetadata {
+  /** Optional fixed-rate planning terms, independent of authoritative ledger balance. */
+  loanPlan?: import("../application/loanSchedule").LoanTerms;
   institutionName?: string;
   accountNumberLast4?: string;
   color?: string;

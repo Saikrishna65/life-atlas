@@ -13,7 +13,15 @@ export function answerMoneyQuestion(question:string,transactions:Transaction[],c
  const rows=posted.filter(t=>{const date=Date.parse(t.occurredAt);return date>=start.getTime()&&date<end.getTime();});
  const flow=computeCashFlow(rows,transfers);const money=(amount:number)=>formatPaise(amount,{currency:"INR"});
  let answer:string;
- if(/\b(compare|comparison)\b/.test(q)&&/\bmonth\b/.test(q)){
+ if(/\b(overspend|overspent|spending change|spending changes)\b/.test(q)){
+  const duration=end.getTime()-start.getTime();
+  const priorEnd=start.getTime(),priorStart=priorEnd-duration;
+  const prior=posted.filter(t=>Date.parse(t.occurredAt)>=priorStart&&Date.parse(t.occurredAt)<priorEnd);
+  const byCategory=(input:Transaction[])=>{const totals=new Map<string,number>();for(const t of input){const expense=realizedCashMovement(t,transfers).expense;if(expense){const id=t.categoryId||"";totals.set(id,addPaise(totals.get(id)||0,expense));}}return totals;};
+  const current=byCategory(rows),earlier=byCategory(prior);
+  const increase=[...current].map(([id,amount])=>({name:categories.find(c=>c.id===id)?.name||"Uncategorized",delta:amount-(earlier.get(id)||0)})).filter(x=>x.delta>0).sort((a,b)=>b.delta-a.delta).slice(0,5);
+  answer=increase.length?"Largest increases versus the preceding equal-length period:\n"+increase.map(x=>x.name+": +"+money(x.delta)).join("\n")+"\nIncreased spending is not necessarily over budget.":"No category spending increases were recorded against the preceding equal-length period.";
+ }else if(/\b(compare|comparison)\b/.test(q)&&/\bmonth\b/.test(q)){
   const lastStart=new Date(now.getFullYear(),now.getMonth()-1,1);const currentStart=new Date(now.getFullYear(),now.getMonth(),1);
   const last=posted.filter(t=>Date.parse(t.occurredAt)>=lastStart.getTime()&&Date.parse(t.occurredAt)<currentStart.getTime());const current=posted.filter(t=>Date.parse(t.occurredAt)>=currentStart.getTime()&&Date.parse(t.occurredAt)<=now.getTime());
   answer=`This month to date: ${money(computeCashFlow(current,transfers).totalExpensesPaise)} spent. Previous full month: ${money(computeCashFlow(last,transfers).totalExpensesPaise)} spent.`;period="Current month to date vs previous full month";

@@ -1,3 +1,4 @@
+import { classifyMerchant } from "../infrastructure/merchantClassifier";
 import { TransactionService } from "./transactionService";
 import type { RepaymentSelection } from "../shared/repayment";
 import type { TransactionSplit } from "../shared/transactionSplit";
@@ -37,7 +38,7 @@ export function normalizeMerchant(raw: string): string {
   clean = clean.replace(/@([a-z0-9\-_]+)/gi, " ");
 
   // Strip common banking suffix noises (e.g. "ref: 12345", "rrn: 9876", "xx1234")
-  clean = clean.replace(/(ref|rrn|txn|id|utr)[\s:\-_]*[a-z0-9]+/gi, " ");
+  clean = clean.replace(/\b(?:ref|rrn|txn|id|utr)[\s:\-_]*\d[a-z0-9]*/gi, " ");
   clean = clean.replace(/\bxx+\d+\b/gi, " ");
 
   // Strip arbitrary numeric reference strings (4 or more digits)
@@ -79,12 +80,13 @@ export class CategorizationService {
       return null;
     }
 
-    const rules = await this.uow.categorizationRules.getAll(true); // active rules only
+    const allRules = await this.uow.categorizationRules.getAll(false);
+    const rules = allRules.filter(r=>r.isActive);
     const allCategories = await this.uow.categories.getAll();
     const categoryMap = new Map(allCategories.map((c) => [c.id, c]));
 
     // Evaluate rules in sorted priority order
-    for (const rule of rules) {
+    for (const rule of [...rules].sort((a,b)=>a.priority-b.priority || Number(b.matchType === "exact")-Number(a.matchType === "exact"))) {
       const targetCategory = categoryMap.get(rule.categoryId);
       if (!targetCategory) continue;
 
@@ -102,11 +104,12 @@ export class CategorizationService {
       }
 
       const pattern = rule.pattern.toLowerCase().trim();
+      if (!pattern) continue;
       let matched = false;
       let matchTypeScore = 0.8;
 
       if (rule.matchType === "exact") {
-        matched = normMerchant === pattern || normDesc === pattern;
+        matched = normMerchant ? normMerchant === pattern : normDesc === pattern;
         matchTypeScore = 1.0;
       } else if (rule.matchType === "starts_with") {
         matched = normMerchant.startsWith(pattern) || normDesc.startsWith(pattern);
@@ -135,6 +138,25 @@ export class CategorizationService {
       }
     }
 
+    // Only merchant text is used for the offline classifier; never SMS bodies.
+    const explicitlyDisabled = allRules.some(r=>{
+      if(r.isActive || (r.direction && r.direction!==transaction.direction))return false;
+      const p=r.pattern.toLowerCase().trim();if(!p)return false;
+      const text=normMerchant||normDesc;
+      if(r.matchType==="exact")return text===p;
+      if(r.matchType==="starts_with")return text.startsWith(p);
+      if(r.matchType==="contains")return text.includes(p);
+      if(r.matchType==="regex")try{return new RegExp(p,"i").test(text);}catch{return false;}
+      return false;
+    });
+    if (!explicitlyDisabled && transaction.direction === "outflow" && normMerchant) {
+      const prediction = classifyMerchant(normMerchant);
+      const category = prediction && categoryMap.get(prediction.categoryId);
+      if (prediction && category?.type === "expense") return {
+        categoryId: category.id, categoryName: category.name, confidence: prediction.similarity,
+        normalizedMerchant: normMerchant, source: "local_classifier",
+      };
+    }
     return null;
   }
 
@@ -169,20 +191,22 @@ export class CategorizationService {
     // Determine cleanest pattern
     const normMerchant = normalizeMerchant(transaction.merchant || "");
     const normDesc = normalizeMerchant(transaction.description);
-    const pattern = normMerchant || normDesc.split(" ")[0] || normDesc;
+    const pattern = normMerchant || normDesc;
 
     if (!pattern) {
       throw new FinanceError("Could not extract a valid pattern from this transaction", "VALIDATION_FAILED");
     }
 
     const now = new Date().toISOString();
-    const ruleId: ID = `rule_user_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const existing = (await this.uow.categorizationRules.getAll(false)).find(r =>
+      !r.isSystem && r.direction === transaction.direction && r.matchType === "exact" && r.pattern === pattern);
+    const ruleId: ID = existing?.id || `rule_user_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const ruleName = customRuleName || `Rule: ${transaction.merchant || pattern} -> ${category.name}`;
 
     const newRule: CategorizationRule = {
       id: ruleId,
       name: ruleName,
-      matchType: "contains",
+      matchType: "exact",
       pattern,
       categoryId: userAssignedCategoryId,
       direction: transaction.direction,
@@ -190,7 +214,7 @@ export class CategorizationService {
       isSystem: false,
       isActive: true,
       explanation: `Learned from user correction on transaction ${transaction.id}`,
-      createdAt: now,
+      createdAt: existing?.createdAt || now,
       updatedAt: now,
     };
 
@@ -201,10 +225,10 @@ export class CategorizationService {
       id: `aud_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       entityType: "rule",
       entityId: ruleId,
-      action: "create",
+      action: existing ? "update" : "create",
       changes: {
-        pattern: { oldVal: null, newVal: pattern },
-        categoryId: { oldVal: null, newVal: userAssignedCategoryId },
+        pattern: { oldVal: existing?.pattern ?? null, newVal: pattern },
+        categoryId: { oldVal: existing?.categoryId ?? null, newVal: userAssignedCategoryId },
       },
       reason: "User rule learned from transaction categorization",
       performedAt: now,
@@ -236,7 +260,7 @@ export class CategorizationService {
 
       let matched = false;
       if (rule.matchType === "exact") {
-        matched = normMerchant === pattern || normDesc === pattern;
+        matched = normMerchant ? normMerchant === pattern : normDesc === pattern;
       } else if (rule.matchType === "starts_with") {
         matched = normMerchant.startsWith(pattern) || normDesc.startsWith(pattern);
       } else if (rule.matchType === "contains") {

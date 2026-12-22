@@ -127,6 +127,7 @@ export interface CategorizationResult {
   categoryName: string;
   confidence: number; // 0.0 - 1.0
   ruleMatched?: string;
+  source?: "local_classifier";
   normalizedMerchant?: string;
 }
 

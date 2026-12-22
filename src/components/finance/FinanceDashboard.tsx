@@ -80,6 +80,7 @@ const SavingsPocketModal = dynamic(() => import("@/components/finance/SavingsPoc
 const PocketHistoryModal = dynamic(() => import("@/components/finance/PocketHistoryModal"));
 const CategorizationReviewModal = dynamic(() => import("@/components/finance/CategorizationReviewModal"));
 const RecurringPaymentsModal = dynamic(() => import("@/components/finance/RecurringPaymentsModal"));
+const LoanPlannerModal = dynamic(() => import("@/components/finance/LoanPlannerModal"));
 const MoneyQuestionsModal = dynamic(() => import("@/components/finance/MoneyQuestionsModal"));
 const StatementImportModal = dynamic(() => import("@/components/finance/StatementImportModal"));
 const BankIntegrationModal = dynamic(() => import("@/components/finance/BankIntegrationModal"));
@@ -164,6 +165,7 @@ export default function FinanceDashboardPage() {
   const [isRecurringModalOpen, setIsRecurringModalOpen] = useState(false);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [isMoneyQuestionsOpen,setIsMoneyQuestionsOpen]=useState(false);
+  const [isLoanPlannerOpen,setIsLoanPlannerOpen]=useState(false);
   const [isBankModalOpen, setIsBankModalOpen] = useState(false);
   const [uncategorizedCount, setUncategorizedCount] = useState(0);
   const [detectedRecurringCount, setDetectedRecurringCount] = useState(0);
@@ -781,6 +783,7 @@ export default function FinanceDashboardPage() {
             {label:"Trip spending",description:"Trips, advance bookings and travel budgets",icon:Wallet,action:()=>window.dispatchEvent(new Event("open-finance-trips"))},
             {label:"Import a statement",description:"Bring your past payments along",icon:FileUp,action:()=>setIsImportModalOpen(true)},
             {label:"Bills & subscriptions",description:`${detectedRecurringCount || "Review"} recurring payments`,icon:Repeat,action:()=>setIsRecurringModalOpen(true)},
+            {label:"Loans & EMI",description:"Estimate instalments and save repayment schedules",icon:CreditCard,action:()=>setIsLoanPlannerOpen(true)},
             {label:"Ask My Money",description:"Private offline spending insights",icon:Sparkles,action:()=>setIsMoneyQuestionsOpen(true)},
             {label:"Category rules",description:`${uncategorizedCount} transactions to organise`,icon:Sparkles,action:()=>setIsCategorizationModalOpen(true)},
             {label:"Storage & sync",description:pendingOutboxCount ? `${pendingOutboxCount} changes saved locally` : "Your data, your device",icon:Cloud,action:()=>setIsSyncModalOpen(true)},
@@ -888,6 +891,7 @@ export default function FinanceDashboardPage() {
         categories={categories}
       />)}
 
+      {isLoanPlannerOpen && <LoanPlannerModal onClose={()=>setIsLoanPlannerOpen(false)} accounts={accounts} accountService={accountService} onChange={refreshAll}/>}
       {isMoneyQuestionsOpen && <MoneyQuestionsModal onClose={()=>setIsMoneyQuestionsOpen(false)} transactions={transactions} categories={categories}/> }
       {isImportModalOpen && (<StatementImportModal
         isOpen={isImportModalOpen}

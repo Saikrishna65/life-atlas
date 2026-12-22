@@ -6,14 +6,14 @@ import {setControlRestoreActive,isControlRestoreActive} from '../control-room/ma
 import {validateBackup,normalizeRestoreSnapshots} from '../control-room/backup';
 import type {StoreSnapshot} from '../control-room/types';
 export {newRecoveryCode};
-export const DEFAULT_VAULT_CODE='ATLAS-01ae92e5-fcefe509-4972b00b-e4f70daa-8c3be522-0b138301-87899df5-6282fb6b';
-const LEGACY_VAULT_CODES=['ATLAS-e9b4c021-88f24a1b-93de198c-7f5b3a20-41dc89e2-5701bcf3-692a4e8d-17f03ca5'];
+// Non-authenticating digests of retired shared codes. Never bundle the codes themselves.
+const RETIRED_CODE_DIGESTS=new Set(['5c823bbb753cf9b93be9b20bd15680594b6b83fc985177cdf6631c49436a9850', 'e0ca0e27219287e5e0041eb4ee4c3d39535b3238f86d24919cfda08857ac226f']);
 export interface LocalCopy {section:CloudSection;version:number;stores:StoreSnapshot[];preferences?:Record<string,string>;}
 export interface CloudLink {accountManaged?:boolean;code:string;automatic:boolean;ready:boolean;copies:Partial<Record<CloudSection,{sourceHash:string;revision:string;rows:Record<string,string>}>>;}
 export interface SectionComparison {section:CloudSection;records:number;bytes:number;pending:number;sourceHash:string;rows:Record<string,string>;cloud?:SectionCopy;}
 const LINK_KEY='atlas_cloud_connection_v1';
 export function getCloudLink():CloudLink|null{try{const raw=localStorage.getItem(LINK_KEY);if(!raw)return null;return JSON.parse(raw) as CloudLink;}catch{return null;}}
-function requirePrivateCode(code:string){if(code===DEFAULT_VAULT_CODE||LEGACY_VAULT_CODES.includes(code))throw new Error('This shared legacy vault requires an owner-reviewed recovery plan. Local records are preserved.');}
+async function requirePrivateCode(code:string){const canonical=code.trim().replace(/^ATLAS-/i,'').replace(/[-\s]/g,'').toLowerCase();if(RETIRED_CODE_DIGESTS.has(await sha256('atlas-retired-code-deny-v1:'+canonical)))throw new Error('This shared legacy vault requires an owner-reviewed recovery plan. Local records are preserved.');}
 
 function saveLink(link:CloudLink,connectionChanged=false){localStorage.setItem(LINK_KEY,JSON.stringify(link));window.dispatchEvent(new Event(connectionChanged?'atlas-cloud-link':'atlas-cloud-state'));}
 export function setAutomaticUploads(value:boolean){const link=getCloudLink();if(link){link.automatic=value;saveLink(link,true);}}
@@ -22,12 +22,12 @@ export const cloudProgress={busy:false,message:'',error:'',lastSaved:''};
 function progress(message:string,error=''){cloudProgress.message=message;cloudProgress.error=error;window.dispatchEvent(new Event('atlas-cloud-progress'));}
 let serial:Promise<unknown>=Promise.resolve();
 function exclusive<T>(fn:()=>Promise<T>):Promise<T>{const next=serial.catch(()=>{}).then(async()=>{cloudProgress.busy=true;progress('Connecting to your cloud vault…');try{return await fn();}catch(error){progress('',error instanceof Error?error.message:'Cloud connection failed.');throw error;}finally{cloudProgress.busy=false;window.dispatchEvent(new Event('atlas-cloud-progress'));}});serial=next;return next;}
-async function api(code:string,body:Record<string,unknown>){if(typeof navigator!=='undefined'&&navigator.onLine===false)throw new Error('You are offline. Your changes remain on this device.');requirePrivateCode(code);const identity=await vaultIdentity(code);const accountManaged=getCloudLink()?.accountManaged&&getCloudLink()?.code===code;const response=await fetch(accountManaged?'/api/account/vault':'/api/cloud-vault',{method:'POST',headers:{'Content-Type':'application/json','X-Atlas-Cloud':'1',...(accountManaged?{'X-Atlas-Account':'1'}:{'X-Atlas-Vault-Token':identity.token})},body:JSON.stringify({...body,vaultId:identity.id})});const data=await response.json();if(!response.ok)throw new Error(data.error||'Cloud operation failed.');return data as {account:CloudAccount;signed?:any;exists?:boolean;url?:string};}
+async function api(code:string,body:Record<string,unknown>){if(typeof navigator!=='undefined'&&navigator.onLine===false)throw new Error('You are offline. Your changes remain on this device.');await requirePrivateCode(code);const identity=await vaultIdentity(code);const accountManaged=getCloudLink()?.accountManaged&&getCloudLink()?.code===code;const response=await fetch(accountManaged?'/api/account/vault':'/api/cloud-vault',{method:'POST',headers:{'Content-Type':'application/json','X-Atlas-Cloud':'1',...(accountManaged?{'X-Atlas-Account':'1'}:{'X-Atlas-Vault-Token':identity.token})},body:JSON.stringify({...body,vaultId:identity.id})});const data=await response.json();if(!response.ok)throw new Error(data.error||'Cloud operation failed.');return data as {account:CloudAccount;signed?:any;exists?:boolean;url?:string};}
 export async function createCloudLink(code:string){await api(code,{action:'create'});saveLink({code,automatic:true,ready:true,copies:{}},true);return code;}
 export async function connectCloudLink(code:string){const {account}=await api(code,{action:'status'});saveLink({code,automatic:true,ready:false,copies:{}},true);return account;}
 export async function ensureCloudLink(explicitCode?:string):Promise<CloudLink>{
- const existing=getCloudLink();if(!explicitCode){if(!existing)throw new Error('Connect an enrolled private cloud vault first.');requirePrivateCode(existing.code);return existing;}
- requirePrivateCode(explicitCode);await connectCloudLink(explicitCode);return getCloudLink()!;
+ const existing=getCloudLink();if(!explicitCode){if(!existing)throw new Error('Connect an enrolled private cloud vault first.');await requirePrivateCode(existing.code);return existing;}
+ await requirePrivateCode(explicitCode);await connectCloudLink(explicitCode);return getCloudLink()!;
 }
 export async function cloudStatus(){const link=getCloudLink();if(!link)return null;try{return (await api(link.code,{action:'status'})).account;}catch{return null;}}
 
@@ -42,7 +42,6 @@ async function uploadSigned(signed:any,blob:Blob){let body:Blob|FormData=blob;co
 export async function uploadSections(sections:CloudSection[]=Array.from(CLOUD_SECTIONS)){return exclusive(async()=>{
  let link=getCloudLink();
  if(!link){link=await ensureCloudLink();}
- else if(!link.ready){link.ready=true;saveLink(link);}
  const {key}=await vaultIdentity(link.code);let {account}=await api(link.code,{action:'status'});
  for(const section of sections){if(isControlRestoreActive())throw new Error('Wait for restore to finish.');const snapshot=await captureSection(section),d=await describe(snapshot);const current=account.sections[section];if(current?.sourceHash===d.sourceHash){link.copies[section]={sourceHash:d.sourceHash,revision:current.revision,rows:d.rows};saveLink(link);continue;}
  if(current&&current.revision!==link.copies[section]?.revision)throw new Error('A newer cloud copy exists. Restore it before uploading changes from this device.');
@@ -50,6 +49,7 @@ export async function uploadSections(sections:CloudSection[]=Array.from(CLOUD_SE
  await encodeCloud(snapshot,put);const manifest:ChunkRef[]=[];const data=new TextEncoder().encode(d.text);for(let n=0;n<data.length;n+=CHUNK_BYTES)manifest.push(await put(data.subarray(n,n+CHUNK_BYTES)));
  const copy:SectionCopy={revision:crypto.randomUUID(),sourceHash:d.sourceHash,savedAt:new Date().toISOString(),records:d.records,bytes:d.bytes,chunks:d.refs,manifest};const committed=await api(link.code,{action:'commit',section,baseRevision:current?.revision||null,copy});account=committed.account;link.copies[section]={sourceHash:d.sourceHash,revision:copy.revision,rows:d.rows};saveLink(link);cloudProgress.lastSaved=copy.savedAt;
  }
+ if(!link.ready){link.ready=true;saveLink(link,true);}
  progress('Your device data is saved in the cloud.');return account;
  });}
 async function writeSection(snapshot:LocalCopy){const db=await sectionDB(snapshot.section);try{await new Promise<void>((resolve,reject)=>{const names=snapshot.stores.map(s=>s.name);const tx=db.transaction(names,'readwrite');for(const s of snapshot.stores){const store=tx.objectStore(s.name);if(snapshot.section==='preferences'&&s.name==='settings')store.delete('preferences');else store.clear();for(const row of s.rows){if(store.keyPath===null)store.put(row.value,row.key);else store.put(row.value);}}tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||new Error('Restore interrupted'));});}finally{if(snapshot.section==='studio')db.close();}if(snapshot.section==='preferences'){for(const name of ['atlas_music_theme','atlas-finance-theme']){const value=snapshot.preferences?.[name];if(value)localStorage.setItem(name,value);else localStorage.removeItem(name);}const prefs=snapshot.stores.find(s=>s.name==='settings')?.rows.find(r=>(r.value as any)?.id==='preferences')?.value as any;if(prefs?.value)localStorage.setItem('atlas-control-preferences',JSON.stringify(prefs.value));}}

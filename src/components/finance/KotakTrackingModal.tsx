@@ -92,6 +92,7 @@ export default function KotakTrackingModal({
   const [reviewSplits, setReviewSplits] = useState<Record<string, TransactionSplit | null>>({});
   const [parsedSplit, setParsedSplit] = useState<TransactionSplit | null>(null);
   const [reviewCategories, setReviewCategories] = useState<Record<string, string>>({});
+  const [rememberMerchant,setRememberMerchant] = useState<Record<string,boolean>>({});
 
   const loadReviewQueue = useCallback(() => {
     try {
@@ -328,7 +329,7 @@ export default function KotakTrackingModal({
     setBusyReviewId(itemId);
 
     try {
-      await trackingService.resolveReviewItem(itemId, accountId, categoryId, reviewSplits[itemId] || undefined, reviewRepayments[itemId] || undefined);
+      await trackingService.resolveReviewItem(itemId, accountId, categoryId, reviewSplits[itemId] || undefined, reviewRepayments[itemId] || undefined, !!rememberMerchant[itemId]);
       loadReviewQueue();
       onTransactionsUpdated();
       setFeedbackMessage({
@@ -774,7 +775,7 @@ export default function KotakTrackingModal({
                         <span className="review-payment-value"><strong className="inbox-amount">{itemIsOutflow ? "−" : "+"}{formatPaise(txn.amountPaise)}</strong><span>{activeReviewId===item.id ? "Reviewing" : "Review"}<ChevronRight size={12}/></span></span>
                       </button>
                       {activeReviewId===item.id && <div id={`review-editor-${item.id}`} className="review-editor">
-                      <div className="review-suggestion"><Sparkles size={15}/><span><strong>{suggested ? `Suggested: ${suggested.name}` : "Choose a category"}</strong><small>Check the category before saving this payment.</small></span></div>
+                      <div className="review-suggestion"><Sparkles size={15}/><span><strong>{suggested ? `Suggested: ${suggested.name}` : "Choose a category"}</strong><small>{item.categoryExplanation || "Check the category before saving this payment."}</small></span></div>
                       {/* Assignment Row */}
                       <div className="inbox-assignment">
                         <div className="inbox-fields">
@@ -796,7 +797,7 @@ export default function KotakTrackingModal({
                           <label style={reviewRepayments[item.id] ? {display:"none"} : undefined}>Category<FinanceSelect
                             disabled={busyReviewId !== null} aria-label="Transaction category" value={reviewCategories[item.id] ?? item.suggestedCategoryId ?? ""}
                             onChange={(e) =>
-                              setReviewCategories((prev) => ({ ...prev, [item.id]: e.target.value }))
+                              {setReviewCategories((prev) => ({ ...prev, [item.id]: e.target.value }));setRememberMerchant(prev=>({...prev,[item.id]:txn.paymentKind==="purchase"}));}
                             }
                             className="bg-white border border-slate-200 rounded-lg px-2 py-1 text-[11px] text-slate-900 flex-1 focus:outline-none focus:border-emerald-600"
                           >
@@ -813,6 +814,7 @@ export default function KotakTrackingModal({
 
                       <SplitWith value={reviewSplits[item.id]} onChange={value => setReviewSplits(previous => ({...previous, [item.id]:value}))} amountPaise={txn.amountPaise} currency={accounts.find(a => a.id === (reviewAccounts[item.id] ?? item.candidateAccountIds[0]))?.currency || "INR"} eligible={itemIsOutflow && txn.paymentKind !== "transfer" && txn.paymentKind !== "refund" && categories.find(c => c.id === (reviewCategories[item.id] ?? item.suggestedCategoryId))?.type !== "transfer"} disabled={busyReviewId !== null}/>
                         <RepaymentMatch value={reviewRepayments[item.id]} onChange={value => setReviewRepayments(prev => ({...prev,[item.id]:value}))} amountPaise={txn.amountPaise} currency={accounts.find(a => a.id === (reviewAccounts[item.id] ?? item.candidateAccountIds[0]))?.currency || "INR"} eligible={!itemIsOutflow && txn.paymentKind !== "refund" && txn.paymentKind !== "transfer"} disabled={busyReviewId !== null}/>
+                        {txn.paymentKind === "purchase" && !reviewRepayments[item.id] && <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={!!rememberMerchant[item.id]} onChange={e=>setRememberMerchant(previous=>({...previous,[item.id]:e.target.checked}))}/>Remember this merchant category</label>}
                         <div className="inbox-actions">
                           <button
                             disabled={busyReviewId !== null || !(reviewAccounts[item.id] ?? item.candidateAccountIds[0]) || (!(reviewCategories[item.id] ?? item.suggestedCategoryId) && !reviewRepayments[item.id])}

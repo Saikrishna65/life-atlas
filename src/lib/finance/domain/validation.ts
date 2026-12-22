@@ -1,3 +1,4 @@
+import {buildLoanSchedule} from "../application/loanSchedule";
 import { validateRepayment, REPAYMENT_CATEGORY_ID } from "../shared/repayment";
 import { validateTransactionSplit } from "../shared/transactionSplit";
 /**
@@ -92,6 +93,10 @@ export function validateFinanceAccount(account: unknown): FinanceAccount {
     throw new FinanceError("Account currentBalancePaise must be a safe integer", "VALIDATION_FAILED");
   }
 
+  if(a.metadata?.loanPlan!==undefined){
+    if(a.accountType!=="credit"||a.currency!=="INR")throw new FinanceError("Loan terms require an INR credit account", "VALIDATION_FAILED");
+    try{buildLoanSchedule(a.metadata.loanPlan);}catch{throw new FinanceError("Invalid loan planning terms", "VALIDATION_FAILED");}
+  }
   if (!a.status || !VALID_ACCOUNT_STATUSES.has(a.status)) {
     throw new FinanceError("Account status must be 'active' or 'archived'", "VALIDATION_FAILED");
   }
