@@ -15,18 +15,24 @@ final class BankNotificationStore {
     static synchronized void setEnabled(Context context, boolean enabled) {
         if (!prefs(context).edit().putBoolean("enabled", enabled).commit()) throw new IllegalStateException("Could not save tracking preference");
     }
+    private static boolean encryptedQueue(Context context) { return "com.lifeatlas.finance".equals(context.getPackageName()); }
+    private static String serializeQueue(Context context, JSONArray queue) {
+        try { return encryptedQueue(context) ? FinanceSmsQueueCipher.encrypt(queue.toString()) : queue.toString(); }
+        catch (Exception e) { throw new IllegalStateException("Could not protect bank alert queue", e); }
+    }
     static synchronized JSONArray pending(Context context) {
-        try { return new JSONArray(prefs(context).getString("queue", "[]")); }
+        try { String stored = prefs(context).getString("queue", null); return new JSONArray(stored == null ? "[]" : encryptedQueue(context) ? FinanceSmsQueueCipher.decrypt(stored) : stored); }
         catch (Exception e) { throw new IllegalStateException("Could not read bank alert queue", e); }
     }
     static synchronized boolean enqueue(Context context, JSONObject event) {
         JSONArray queue = pending(context);
+        if (prefs(context).getStringSet("acknowledged", java.util.Collections.emptySet()).contains(event.optString("id"))) return false;
         for (int i = 0; i < queue.length(); i++) {
             if (queue.optJSONObject(i).optString("id").equals(event.optString("id"))) return false;
         }
         if (queue.length() >= 1000) { error(context, "Bank alert queue is full. Open Finance to import pending alerts."); return false; }
         queue.put(event);
-        boolean saved = prefs(context).edit().putString("queue", queue.toString())
+        boolean saved = prefs(context).edit().putString("queue", serializeQueue(context, queue))
             .putString("lastEventTime", event.optString("postTimeIso"))
             .putInt("eventsReceivedCount", prefs(context).getInt("eventsReceivedCount", 0) + 1).commit();
         if (!saved) throw new IllegalStateException("Could not save bank alert");
@@ -38,7 +44,10 @@ final class BankNotificationStore {
             JSONObject item = queue.optJSONObject(i);
             if (!ids.contains(item.optString("id"))) remaining.put(item);
         }
-        if (!prefs(context).edit().putString("queue", remaining.toString()).commit()) throw new IllegalStateException("Could not acknowledge bank alerts");
+        Set<String> acknowledged = new java.util.HashSet<>(prefs(context).getStringSet("acknowledged", java.util.Collections.emptySet()));
+        acknowledged.addAll(ids);
+        if (acknowledged.size() > 20000) { java.util.Iterator<String> iterator = acknowledged.iterator(); while (acknowledged.size() > 20000 && iterator.hasNext()) { iterator.next(); iterator.remove(); } }
+        if (!prefs(context).edit().putString("queue", serializeQueue(context, remaining)).putStringSet("acknowledged", acknowledged).commit()) throw new IllegalStateException("Could not acknowledge bank alerts");
         for (String id : ids) FinanceReviewNotifications.cancel(context, id);
         KotakNotificationTrackerPlugin.signalNotification();
         return remaining.length();

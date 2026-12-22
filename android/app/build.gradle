@@ -1,20 +1,25 @@
 apply plugin: 'com.android.application'
 apply plugin: 'kotlin-android'
 
+def financeOnly = System.getenv("ATLAS_FINANCE_ONLY") == "1"
+
 android {
+    if (financeOnly) {
+        sourceSets.main.manifest.srcFile "src/finance/AndroidManifest.xml"
+    }
     namespace "com.lifeatlas.app"
     ndkVersion "27.2.12479018"
-    externalNativeBuild { cmake { path file('src/main/cpp/local-ai/CMakeLists.txt'); if (System.getenv('ATLAS_NATIVE_BUILD_DIR')) buildStagingDirectory file(System.getenv('ATLAS_NATIVE_BUILD_DIR')) } }
+    if (!financeOnly) { externalNativeBuild { cmake { path file('src/main/cpp/local-ai/CMakeLists.txt'); if (System.getenv('ATLAS_NATIVE_BUILD_DIR')) buildStagingDirectory file(System.getenv('ATLAS_NATIVE_BUILD_DIR')) } } }
     compileSdk rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "com.lifeatlas.app"
+        applicationId (financeOnly ? "com.lifeatlas.finance" : "com.lifeatlas.app")
         manifestPlaceholders = [atlasAppLabel: "Atlas", atlasGalleryLabel:"Atlas Gallery"]
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         ndk { abiFilters 'arm64-v8a', 'x86_64' }
-        externalNativeBuild { cmake { arguments '-DANDROID_STL=c++_shared', '-DGGML_NATIVE=OFF', '-DANDROID_PLATFORM=android-26', '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON'; cppFlags '-std=c++17' } }
-        versionCode 49
-        versionName "2.4.1"
+        if (!financeOnly) { externalNativeBuild { cmake { arguments '-DANDROID_STL=c++_shared', '-DGGML_NATIVE=OFF', '-DANDROID_PLATFORM=android-26', '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON'; cppFlags '-std=c++17' } } }
+        versionCode (financeOnly ? 1 : 49)
+        versionName (financeOnly ? "1.0.0" : "2.4.1")
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

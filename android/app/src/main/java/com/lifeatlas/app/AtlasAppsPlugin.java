@@ -37,25 +37,39 @@ public class AtlasAppsPlugin extends Plugin {
   private volatile JSONObject available;
   private volatile boolean ready;
 
+  protected boolean finance() { return false; }
+  private String targetPackage() { return finance() ? "com.lifeatlas.finance" : AtlasCompanionPolicy.PACKAGE; }
+  private String targetTag() { return finance() ? "atlas-finance-" : AtlasCompanionPolicy.TAG; }
+  private String targetLabel() { return finance() ? "Atlas Finance" : "Atlas Video"; }
+  private String cacheName() { return finance() ? "atlas-companion-finance" : "atlas-companion-video"; }
+  private JSONObject candidate(JSONObject manifest) throws Exception {
+    JSONObject entry = finance() ? AtlasCompanionPolicy.financeCandidate(manifest) : AtlasCompanionPolicy.candidate(manifest);
+    if (entry != null && finance() && !trustedSigners().equals(Collections.singleton(entry.optString("signerSha256"))))
+      throw new UpdateFailure("Finance release is not signed by the installed Atlas identity.");
+    return entry;
+  }
+  private Set<String> trustedSigners() throws Exception {
+    return finance() ? signers(getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), signatureFlags())) : Collections.singleton(AtlasCompanionPolicy.SIGNER);
+  }
   private SharedPreferences prefs() {
-    return getContext().getSharedPreferences("atlas-companion-video", Context.MODE_PRIVATE);
+    return getContext().getSharedPreferences(cacheName(), Context.MODE_PRIVATE);
   }
 
   private File directory() throws IOException {
-    File dir = new File(getContext().getCacheDir(), "atlas-companion-video");
+    File dir = new File(getContext().getCacheDir(), cacheName());
     if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Update storage unavailable.");
     return dir;
   }
 
   private File apk() throws IOException {
-    return new File(directory(), "video.apk");
+    return new File(directory(), finance() ? "finance.apk" : "video.apk");
   }
 
   private PackageInfo installed() throws Exception {
     try {
       return getContext()
           .getPackageManager()
-          .getPackageInfo(AtlasCompanionPolicy.PACKAGE, signatureFlags());
+          .getPackageInfo(targetPackage(), signatureFlags());
     } catch (PackageManager.NameNotFoundException absent) {
       return null;
     }
@@ -84,7 +98,7 @@ public class AtlasAppsPlugin extends Plugin {
         .put("installed", current != null)
         .put("installedVersion", current == null ? "" : current.versionName)
         .put("installedCode", code(current))
-        .put("packageId", AtlasCompanionPolicy.PACKAGE)
+        .put("packageId", targetPackage())
         .put("phase", phase)
         .put("error", error)
         .put("downloadedBytes", received)
@@ -104,7 +118,7 @@ public class AtlasAppsPlugin extends Plugin {
       if (!cached.isEmpty()) {
         JSONObject entry = new JSONObject(cached);
         available =
-            AtlasCompanionPolicy.candidate(
+            candidate(
                 new JSONObject()
                     .put("schemaVersion", 1)
                     .put("notes", entry.optString("notes"))
@@ -141,7 +155,7 @@ public class AtlasAppsPlugin extends Plugin {
               error =
                   e instanceof UpdateFailure
                       ? e.getMessage()
-                      : "Atlas Video is unavailable. Check your connection and try again.";
+                      : targetLabel() + " is unavailable. Check your connection and try again.";
             }
             try {
               call.resolve(status());
@@ -240,7 +254,7 @@ public class AtlasAppsPlugin extends Plugin {
             JSONObject release = releases.getJSONObject(i);
             if (release.optBoolean("draft")
                 || release.optBoolean("prerelease")
-                || !release.optString("tag_name").startsWith(AtlasCompanionPolicy.TAG)) continue;
+                || !release.optString("tag_name").startsWith(targetTag())) continue;
             JSONArray assets = release.optJSONArray("assets");
             if (assets == null) continue;
             for (int j = 0; j < assets.length(); j++) {
@@ -248,7 +262,7 @@ public class AtlasAppsPlugin extends Plugin {
               String url = asset.optString("browser_download_url");
               if (!AtlasCompanionPolicy.MANIFEST.equals(asset.optString("name"))
                   || !AtlasUpdatePolicy.releaseAsset(url)) continue;
-              JSONObject entry = AtlasCompanionPolicy.candidate(new JSONObject(json(url, 65536)));
+              JSONObject entry = candidate(new JSONObject(json(url, 65536)));
               if (entry != null
                   && (best == null || entry.getLong("versionCode") > best.optLong("versionCode")))
                 best = entry;
@@ -287,10 +301,10 @@ public class AtlasAppsPlugin extends Plugin {
         call,
         () -> {
           if (!Boolean.TRUE.equals(call.getBoolean("consent")))
-            throw new UpdateFailure("Approve downloading Atlas Video first.");
-          if (available == null) throw new UpdateFailure("Check for an Atlas Video release first.");
+            throw new UpdateFailure("Approve downloading " + targetLabel() + " first.");
+          if (available == null) throw new UpdateFailure("Check for an " + targetLabel() + " release first.");
           if (available.getLong("versionCode") <= code(installed()))
-            throw new UpdateFailure("This version is already installed. Open Atlas Video instead.");
+            throw new UpdateFailure("This version is already installed. Open " + targetLabel() + " instead.");
           canceled.set(false);
           JSONObject entry = new JSONObject(available.toString());
           if (apk().isFile()) {
@@ -382,15 +396,15 @@ public class AtlasAppsPlugin extends Plugin {
         && Build.VERSION.SDK_INT >= 24
         && archive.applicationInfo != null
         && archive.applicationInfo.minSdkVersion > Build.VERSION.SDK_INT)
-      throw new UpdateFailure("Atlas Video requires a newer Android version.");
+      throw new UpdateFailure(targetLabel() + " requires a newer Android version.");
     if (archive == null
-        || !AtlasCompanionPolicy.PACKAGE.equals(archive.packageName)
+        || !targetPackage().equals(archive.packageName)
         || code(archive) != entry.getLong("versionCode")
         || code(archive) <= code(current)
-        || !signers(archive).equals(Collections.singleton(AtlasCompanionPolicy.SIGNER))
+        || !signers(archive).equals(trustedSigners())
         || current != null && !signers(archive).equals(signers(current)))
       throw new UpdateFailure(
-          "This APK is not a trusted Atlas Video release or cannot update your installed version."
+          "This APK is not a trusted " + targetLabel() + " release or cannot update your installed version."
               + " Nothing was installed.");
   }
 
@@ -408,9 +422,9 @@ public class AtlasAppsPlugin extends Plugin {
         call,
         () -> {
           if (!Boolean.TRUE.equals(call.getBoolean("consent")))
-            throw new UpdateFailure("Approve installing Atlas Video first.");
+            throw new UpdateFailure("Approve installing " + targetLabel() + " first.");
           if (!ready || available == null)
-            throw new UpdateFailure("Download and verify Atlas Video first.");
+            throw new UpdateFailure("Download and verify " + targetLabel() + " first.");
           try {
             verify(apk(), available);
           } catch (Exception e) {
@@ -454,18 +468,19 @@ public class AtlasAppsPlugin extends Plugin {
         .runOnUiThread(
             () -> {
               try {
+                if (finance() && (installed() == null || !signers(installed()).equals(trustedSigners()))) { call.reject("The installed Finance app is not signed by Atlas."); return; }
                 Intent launch =
                     getContext()
                         .getPackageManager()
-                        .getLaunchIntentForPackage(AtlasCompanionPolicy.PACKAGE);
+                        .getLaunchIntentForPackage(targetPackage());
                 if (launch == null) {
-                  call.reject("Install Atlas Video first.");
+                  call.reject("Install " + targetLabel() + " first.");
                   return;
                 }
                 getActivity().startActivity(launch);
                 call.resolve();
               } catch (Exception e) {
-                call.reject("Android could not open Atlas Video.");
+                call.reject("Android could not open " + targetLabel() + ".");
               }
             });
   }

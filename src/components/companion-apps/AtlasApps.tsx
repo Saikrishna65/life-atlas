@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import FinanceCompanion from "./FinanceCompanion";
 import { videoWebHref } from "@/lib/video/routes";
 import { Capacitor, registerPlugin } from "@capacitor/core";
 import { appServiceUrl } from "@/lib/appNetwork";
@@ -165,6 +166,7 @@ export default function AtlasApps() {
           phone, or open them on the web.
         </p>
       </header>
+      <FinanceCompanion />
       <section className="apps-built-in" aria-labelledby="built-in-title">
         <Link className="apps-back" href="/secret/control-room?tab=icons">Customize home-screen icons <ArrowUpRight size={16}/></Link>
         <h2 id="built-in-title">One Atlas. Straight to what you need.</h2>

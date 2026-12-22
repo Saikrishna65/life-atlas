@@ -6,6 +6,7 @@ import type { TransactionSplit } from "@/lib/finance/shared/transactionSplit";
 
 import MerchantImage from "./MerchantImage";
 import FinanceSelect from "@/components/finance/FinanceSelect";
+import {autoPostEnabled,setAutoPostEnabled} from "@/lib/finance/application/notificationTrackingService";
 
 import React, { useState, useEffect, useCallback } from "react";
 import {
@@ -67,6 +68,9 @@ export default function KotakTrackingModal({
 
   const [trackingStatus, setTrackingStatus] = useState<NotificationTrackingStatus | null>(null);
   const [isChangingTracking, setIsChangingTracking] = useState(false);
+  const [smsDays, setSmsDays] = useState(90);
+  const [autoPost, setAutoPost] = useState(autoPostEnabled);
+  const [importingSms, setImportingSms] = useState(false);
 
   // Editable fields for parsed transaction preview
   const [selectedAccountId, setSelectedAccountId] = useState("");
@@ -402,16 +406,26 @@ export default function KotakTrackingModal({
               ) : (
                 <>
                   <div className="p-5 rounded-xl border border-slate-200 space-y-4">
-                    <div className="flex justify-between items-center gap-3"><h3>Google Messages capture</h3><span className="font-semibold text-emerald-800">{trackingStatus.enabled && trackingStatus.permissionGranted ? "Active" : trackingStatus.enabled ? "Permission needed" : "Off"}</span></div>
-                    <p className="leading-relaxed text-slate-600">Android grants access to notifications broadly. Atlas filters for Kotak transaction alerts from Google Messages before saving anything. It does not read your SMS history. You can turn capture off at any time.</p>
+                    <div className="flex justify-between items-center gap-3"><h3>Google Messages capture</h3><span className="font-semibold text-emerald-800">{trackingStatus.enabled && (trackingStatus.notificationPermissionGranted ?? trackingStatus.permissionGranted) ? "Active" : trackingStatus.enabled ? "Permission needed" : "Off"}</span></div>
+                    <p className="leading-relaxed text-slate-600">Android grants access to notifications broadly. Atlas filters for Kotak transaction alerts from Google Messages before saving anything. This notification option does not read your SMS history. You can turn capture off at any time.</p>
                     <button disabled={isChangingTracking} onClick={() => changeTracking(!trackingStatus.enabled)} className="w-full rounded-xl bg-emerald-800 text-white px-4 py-3 font-semibold disabled:opacity-50">{isChangingTracking ? "Updating…" : trackingStatus.enabled ? "Turn off capture" : "Enable automatic capture"}</button>
-                    {trackingStatus.enabled && !trackingStatus.permissionGranted && <button onClick={() => changeTracking(true)} disabled={isChangingTracking} className="w-full rounded-xl border border-emerald-200 text-emerald-800 px-4 py-3 font-semibold">Open Android notification access</button>}
+                    {trackingStatus.enabled && !(trackingStatus.notificationPermissionGranted ?? trackingStatus.permissionGranted) && <button onClick={() => void trackingService.requestNotificationAccess()} disabled={isChangingTracking} className="w-full rounded-xl border border-emerald-200 text-emerald-800 px-4 py-3 font-semibold">Open Android notification access</button>}
                     <p className="text-slate-500 leading-relaxed">In Android settings, allow “Atlas bank alerts (Google Messages)”. Keep transaction notification previews enabled in Google Messages. On some Android versions, sideloaded apps need “Allow restricted settings” in App info first.</p>
                   </div>
+                  {trackingStatus.smsAvailable && <div className="p-5 rounded-xl border border-slate-200 space-y-3">
+                    <h3>Direct bank SMS & history</h3>
+                    <label className="block"><input type="checkbox" checked={autoPost} onChange={e=>{setAutoPostEnabled(e.target.checked);setAutoPost(e.target.checked);}}/> Automatically record confidently matched purchases</label>
+                    <p className="text-slate-600">Only direct SMS purchases with a verified account mask, unique reference and high-confidence merchant rule qualify. Other transactions stay in Review.</p>
+                    <p>Read eligible Kotak, HDFC, SBI, ICICI and Axis transaction texts locally, even when notification previews are hidden. OTPs and personal SMS are excluded. Alerts go to Review unless they qualify for your enabled automatic recording rule.</p>
+                    {!trackingStatus.smsGranted ? <button className="af-primary" onClick={async () => { try { const allowed = await trackingService.requestSmsAccess(); if (allowed) await trackingService.setTrackingEnabled(true); setTrackingStatus(await trackingService.getStatus()); } catch { setFeedbackMessage({type:"error",text:"SMS access could not be enabled."}); } }}>Allow bank SMS access</button> : <>
+                      <label className="block">Import period <select value={smsDays} onChange={e=>setSmsDays(Number(e.target.value))}><option value={30}>30 days</option><option value={90}>3 months</option><option value={180}>6 months</option><option value={365}>1 year</option></select></label>
+                      <button disabled={importingSms || !trackingStatus.enabled} className="af-primary" onClick={async()=>{setImportingSms(true);try{const result=await trackingService.importSmsHistory(smsDays);loadReviewQueue();setTrackingStatus(await trackingService.getStatus());onTransactionsUpdated();setFeedbackMessage({type:"success",text:`${result.imported} new alerts captured.${result.queueFull?" Review queued alerts, then import again.":""}`});}catch{setFeedbackMessage({type:"error",text:"Could not import SMS history. Captured alerts remain queued."});}finally{setImportingSms(false);}}}>{importingSms?"Importing…":"Import SMS history"}</button>
+                    </>}
+                  </div>}
                   <button onClick={async () => { const granted = await trackingService.requestReviewNotifications(); setFeedbackMessage({ type: granted ? "success" : "info", text: granted ? "Review notifications are enabled. Tap an Atlas alert to approve its transaction." : "Enable Atlas notifications in Android App info to receive review alerts. Review is always available here." }); }} className="w-full rounded-xl border border-slate-200 py-3 font-semibold">Enable review notifications</button>
                   <div className="grid grid-cols-3 gap-3 text-center"><div className="rounded-xl bg-slate-50 p-3"><strong className="block text-xl">{trackingStatus.eventsReceivedCount}</strong><span>Captured</span></div><div className="rounded-xl bg-slate-50 p-3"><strong className="block text-xl">{trackingStatus.pendingCount}</strong><span>Pending</span></div><div className="rounded-xl bg-slate-50 p-3"><strong className="block text-xl">{trackingStatus.duplicatesIgnoredCount}</strong><span>Duplicates skipped</span></div></div>
                   {trackingStatus.lastError && <p role="alert" className="text-amber-800">{trackingStatus.lastError}</p>}
-                  <p className="text-slate-600 leading-relaxed">Alerts are queued on this device while Finance is closed. Open Finance to review them. They are recorded only after you approve. Match your Kotak account’s last four digits in Accounts. Tap an Atlas notification to open Review. Old messages and notifications with hidden content cannot be captured.</p>
+                  <p className="text-slate-600 leading-relaxed">Alerts are queued on this device while Finance is closed. Open Finance to review them. They are recorded only after you approve. Match your Kotak account’s last four digits in Accounts. Tap an Atlas notification to open Review. Notification capture cannot recover old messages or hidden previews; direct SMS access can recover eligible bank messages.</p>
                   <button className="w-full rounded-xl border border-slate-200 py-3 font-semibold" onClick={async () => { try { await trackingService.drainPendingNotifications(); setTrackingStatus(await trackingService.getStatus()); loadReviewQueue(); onTransactionsUpdated(); } catch { setFeedbackMessage({ type: "error", text: "Import failed. Your pending alerts remain saved for retry." }); } }}>Import pending alerts now</button>
                 </>
               )}
@@ -731,7 +745,7 @@ export default function KotakTrackingModal({
           {/* TAB 3: PRIVACY & ARCHITECTURE */}
           {activeTab === "PRIVACY" && (
             <div className="space-y-4">
-              <div className="message-instructions"><ShieldCheck size={24} /><div><h3>You choose what to import.</h3><p>Only the message you paste is parsed on this device. Atlas does not read your Google Messages inbox. Optional automatic capture listens for new Kotak transaction notifications after you enable it and grant Android notification access. Check the suggested transaction before saving; duplicate checks help prevent recording the same alert twice.</p></div></div>
+              <div className="message-instructions"><ShieldCheck size={24} /><div><h3>You choose what to import.</h3><p>Only the message you paste is parsed on this device. The paste tool does not read your inbox. In standalone Finance, SMS history import is separately permission-gated. Optional automatic capture listens for new Kotak transaction notifications after you enable it and grant Android notification access. Check the suggested transaction before saving; duplicate checks help prevent recording the same alert twice.</p></div></div>
 
             </div>
           )}

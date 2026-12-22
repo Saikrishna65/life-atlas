@@ -28,6 +28,7 @@ export interface RawNotificationEvent {
  */
 export interface ParsedNotificationTransaction {
   paymentKind?: import("./models").PaymentKind;
+  bank?: import("../infrastructure/bankSmsParser").SmsBank;
   rawEventId: string;
   sourcePackage: string;
   sourceType: NotificationSourceType;
@@ -65,6 +66,9 @@ export interface NotificationReviewItem {
 export interface NotificationTrackingStatus {
   enabled: boolean;
   permissionGranted: boolean;
+  notificationPermissionGranted?: boolean;
+  smsAvailable?: boolean;
+  smsGranted?: boolean;
   isNativeAndroid: boolean;
   lastEventTime: string | null;
   lastTransactionTime: string | null;

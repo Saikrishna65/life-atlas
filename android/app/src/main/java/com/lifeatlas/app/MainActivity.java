@@ -42,10 +42,10 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void load() {
-        String route = null;
+        String route = "com.lifeatlas.finance".equals(getPackageName()) ? "/secret/finance" : null;
         Intent launch = getIntent();
         if (launch != null && Intent.ACTION_MAIN.equals(launch.getAction()) && launch.getComponent() != null)
-            route = LaunchRoutes.launcherRoute(launch.getComponent().getClassName());
+            if (route == null) route = LaunchRoutes.launcherRoute(launch.getComponent().getClassName());
         if (launch != null && "com.lifeatlas.app.OPEN_MODULE".equals(launch.getAction()))
             route = AtlasIconPolicy.route(launch.getStringExtra("atlas_module"));
         WebView webView = findViewById(com.getcapacitor.android.R.id.webview);
@@ -56,10 +56,15 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(com.lifeatlas.app.security.AtlasSecurityPlugin.class);
+        if ("com.lifeatlas.finance".equals(getPackageName())) {
+            registerPlugin(AtlasFileExportPlugin.class);
+            registerPlugin(KotakNotificationTrackerPlugin.class);
+        } else {
         registerPlugin(AtlasModelsPlugin.class);
         registerPlugin(AtlasLocalAIPlugin.class);
         registerPlugin(AtlasUpdatesPlugin.class);
         registerPlugin(AtlasAppsPlugin.class);
+        registerPlugin(AtlasFinanceAppsPlugin.class);
         registerPlugin(AtlasIconsPlugin.class);
         registerPlugin(MediaPlaybackPlugin.class);
         registerPlugin(AtlasFileExportPlugin.class);
@@ -68,6 +73,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(KotakNotificationTrackerPlugin.class);
         registerPlugin(ExpeditionTrackingPlugin.class);
         registerPlugin(com.lifeatlas.app.wakeword.AtlasWakeWordPlugin.class);
+        }
         super.onCreate(savedInstanceState);
         handleSendIntent(getIntent());
 
@@ -75,7 +81,7 @@ public class MainActivity extends BridgeActivity {
         if (getBridge() != null && getBridge().getWebView() != null) {
             WebView webView = getBridge().getWebView();
             webView.getSettings().setMediaPlaybackRequiresUserGesture(false);
-            MediaPlaybackPlugin.setActiveWebView(webView);
+            if (!"com.lifeatlas.finance".equals(getPackageName())) MediaPlaybackPlugin.setActiveWebView(webView);
             String defaultUA = webView.getSettings().getUserAgentString();
             if (defaultUA != null && !defaultUA.contains("AtlasApp")) {
                 webView.getSettings().setUserAgentString(defaultUA + " AtlasApp/1.0");

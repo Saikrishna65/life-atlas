@@ -22,7 +22,7 @@ import {
   NotificationReviewItem,
   NotificationTrackingStatus,
 } from "../domain/notificationModels";
-import { KotakNotificationParser } from "../infrastructure/kotakNotificationParser";
+import { parseBankAlert } from "../infrastructure/bankSmsParser";
 import { ID, FinanceAccount, Transaction } from "../domain/models";
 
 export interface ParseAlertResult {
@@ -42,6 +42,9 @@ export interface IKotakNativePlugin {
   getTrackingStatus(): Promise<{
     enabled: boolean;
     permissionGranted: boolean;
+    notificationPermissionGranted?: boolean;
+    smsAvailable?: boolean;
+    smsGranted?: boolean;
     lastEventTime: string | null;
     lastTransactionTime: string | null;
     lastError: string | null;
@@ -55,6 +58,8 @@ export interface IKotakNativePlugin {
   recordTransactionProcessed(options: { timestamp: string }): Promise<{ success: boolean }>;
   recordDuplicateIgnored(): Promise<{ success: boolean; count: number }>;
   clearTrackingData(): Promise<{ success: boolean }>;
+  requestSmsAccess?(): Promise<{ granted: boolean }>;
+  importSmsHistory?(options: { days: number }): Promise<{ imported: number; queueFull: boolean }>;
   requestReviewNotifications?(): Promise<{ granted: boolean }>;
   addListener(eventName: "notificationReceived", listener: (event: RawNotificationEvent) => void): Promise<{ remove: () => void }>;
 }
@@ -74,6 +79,12 @@ function getNativePlugin(): IKotakNativePlugin | null {
   }
   return null;
 }
+
+const AUTO_POST_KEY = "atlas-finance-auto-post-v1";
+export function autoPostEnabled(): boolean {
+  try { return typeof localStorage !== "undefined" && localStorage.getItem(AUTO_POST_KEY) === "true"; } catch { return false; }
+}
+export function setAutoPostEnabled(enabled: boolean): void { localStorage.setItem(AUTO_POST_KEY, String(enabled)); }
 
 export class NotificationTrackingService {
   private processedFingerprints = new Set<string>();
@@ -167,7 +178,7 @@ export class NotificationTrackingService {
       postTimeIso: new Date().toISOString(),
     };
 
-    const parseResult = KotakNotificationParser.parse(raw);
+    const parseResult = parseBankAlert(raw);
     if (!parseResult.success || !parseResult.transaction) {
       return {
         success: false,
@@ -179,7 +190,7 @@ export class NotificationTrackingService {
 
     const parsed = parseResult.transaction;
     const isDuplicate = await this.checkExistingLedgerDuplicate(parsed);
-    const matchedAccount = await this.matchKotakAccount(parsed.accountMask);
+    const matchedAccount = await this.matchBankAccount(parsed);
 
     let suggestedCategory: { categoryId: string; categoryName: string } | null = null;
     try {
@@ -252,7 +263,7 @@ export class NotificationTrackingService {
       merchant: parsed.merchantOrBeneficiary,
       categoryId,
       source: "manual",
-      externalId: parsed.referenceNumber ? `kotak_notif_${parsed.referenceNumber}` : undefined,
+      externalId: parsed.referenceNumber ? `${parsed.bank ?? "kotak"}_notif_${parsed.referenceNumber}` : undefined,
       occurredAt: parsed.occurredAt,
       status: "posted",
       reviewRequired: options.sharedRepayment ? false : parsed.isAmbiguous,
@@ -281,7 +292,7 @@ export class NotificationTrackingService {
     let duplicateCount = 0;
 
     for (const raw of events) {
-      const parseResult = KotakNotificationParser.parse(raw);
+      const parseResult = parseBankAlert(raw);
 
       if (!parseResult.success || !parseResult.transaction) {
         // Not a valid transaction (e.g. OTP, promotional, or unrecognized) -> ack and skip
@@ -317,16 +328,33 @@ export class NotificationTrackingService {
         continue;
       }
 
-      const matchedAccount = await this.matchKotakAccount(parsed.accountMask);
+      const matchedAccount = await this.matchBankAccount(parsed);
       let categoryId: ID | undefined;
+      let ruleConfidence = 0;
       let explanation = "No merchant rule matched. Please check the category.";
       try {
         const suggestion = await this.categorizationService.suggestCategory({
           description: raw.text, merchant: parsed.merchantOrBeneficiary,
           amountPaise: parsed.amountPaise, direction: parsed.direction,
         });
-        if (suggestion) { categoryId = suggestion.categoryId; explanation = suggestion.ruleMatched ? `Rule matched: ${suggestion.ruleMatched}` : "Matched a merchant rule"; }
+        if (suggestion) { categoryId = suggestion.categoryId; ruleConfidence = suggestion.ruleMatched ? suggestion.confidence : 0; explanation = suggestion.ruleMatched ? `Rule matched: ${suggestion.ruleMatched}` : "Matched a merchant rule"; }
       } catch { /* Review remains available when categorisation fails. */ }
+      // Explicitly opted-in, reference-backed purchases with an exact account mask and a confident local rule.
+      // Transfers, repayments, refunds, salary and unknown categories stay in review to avoid false accounting.
+      const matchedMask = matchedAccount?.metadata?.accountNumberLast4;
+      if (autoPostEnabled() && raw.packageName === "atlas.finance.sms" && !parsed.bank && matchedAccount && categoryId &&
+          parsed.direction === "outflow" && parsed.paymentKind === "purchase" && !parsed.isAmbiguous &&
+          parsed.referenceNumber && parsed.accountMask && matchedMask === parsed.accountMask && ruleConfidence >= 0.9 &&
+          !["cat_other_expense", "cat_other_income"].includes(categoryId)) {
+        try {
+          await this.transactionService.recordTransaction({ accountId: matchedAccount.id, currency: "INR", paymentKind: "purchase", amountPaise: parsed.amountPaise,
+            direction: parsed.direction, description: parsed.merchantOrBeneficiary, merchant: parsed.merchantOrBeneficiary, categoryId,
+            source: "notification", externalId: `${parsed.bank ?? "kotak"}_notif_${parsed.referenceNumber}`, occurredAt: parsed.occurredAt,
+            status: "posted", reviewRequired: false, notes: "[Direct SMS — automatic local rule]" });
+          this.processedFingerprints.add(fp); ackIds.push(raw.id); processedCount++;
+          continue;
+        } catch { /* Ledger failure leaves the durable SMS pending for review. */ }
+      }
       if (!categoryId) categoryId = parsed.direction === "outflow" ? "cat_other_expense" : "cat_other_income";
       this.stageInReviewQueue(parsed,
         !matchedAccount ? "Choose the account, check the category, then approve." : "Check the suggested category before approving.",
@@ -351,6 +379,16 @@ export class NotificationTrackingService {
   /**
    * Matches candidate Kotak accounts in user's ledger
    */
+  private async matchBankAccount(parsed: ParsedNotificationTransaction): Promise<FinanceAccount | null> {
+    if (!parsed.bank || parsed.bank === "kotak") return this.matchKotakAccount(parsed.accountMask);
+    if (!parsed.accountMask) return null;
+    const accounts = await this.uow.accounts.getAll("active");
+    const bankNames: Record<string,RegExp> = {hdfc:/\bhdfc\b/i,sbi:/\bsbi\b|state bank of india/i,icici:/\bicici\b/i,axis:/\baxis\b/i};
+    const bank = bankNames[parsed.bank]; if (!bank) return null;
+    const matches=accounts.filter(a=>(a.accountType==="bank"||a.accountType==="savings") && bank.test(`${a.name} ${a.metadata?.institutionName ?? ""}`) && a.metadata?.accountNumberLast4 === parsed.accountMask);
+    return matches.length===1?matches[0]:null;
+  }
+
   async matchKotakAccount(accountMask?: string): Promise<FinanceAccount | null> {
     const allAccounts = await this.uow.accounts.getAll("active");
     const bankAccounts = allAccounts.filter((a) =>
@@ -393,7 +431,7 @@ export class NotificationTrackingService {
   private async checkExistingLedgerDuplicate(parsed: ParsedNotificationTransaction): Promise<boolean> {
     // 1. Check by external reference ID
     if (parsed.referenceNumber) {
-      const existing = await this.uow.transactions.getByExternalId(`kotak_notif_${parsed.referenceNumber}`);
+      const existing = await this.uow.transactions.getByExternalId(`${parsed.bank ?? "kotak"}_notif_${parsed.referenceNumber}`);
       if (existing) return true;
     }
 
@@ -407,9 +445,12 @@ export class NotificationTrackingService {
       maxAmountPaise: parsed.amountPaise,
     });
 
+    const target = await this.matchBankAccount(parsed);
     for (const txn of sameDayTxns) {
+      if (target && txn.accountId !== target.id) continue;
+      if (parsed.bank && !target) continue;
       // Distinct bank references identify separate payments even for the same amount/payee.
-      if (parsed.referenceNumber && txn.externalId?.startsWith("kotak_notif_") && txn.externalId !== `kotak_notif_${parsed.referenceNumber}`) continue;
+      if (parsed.referenceNumber && txn.externalId?.includes("_notif_") && txn.externalId !== `${parsed.bank ?? "kotak"}_notif_${parsed.referenceNumber}`) continue;
       if (
         txn.merchant?.toLowerCase() === parsed.merchantOrBeneficiary.toLowerCase() ||
         txn.description.toLowerCase().includes(parsed.merchantOrBeneficiary.toLowerCase())
@@ -450,6 +491,9 @@ export class NotificationTrackingService {
         return {
           enabled: nativeStatus.enabled,
           permissionGranted: nativeStatus.permissionGranted,
+          notificationPermissionGranted: nativeStatus.notificationPermissionGranted,
+          smsAvailable: nativeStatus.smsAvailable,
+          smsGranted: nativeStatus.smsGranted,
           isNativeAndroid,
           lastEventTime: nativeStatus.lastEventTime,
           lastTransactionTime: nativeStatus.lastTransactionTime,
@@ -498,6 +542,19 @@ export class NotificationTrackingService {
     await plugin.requestNotificationAccess();
   }
 
+  async requestSmsAccess(): Promise<boolean> {
+    const plugin = this.nativePluginOverride ?? getNativePlugin();
+    return (await plugin?.requestSmsAccess?.())?.granted ?? false;
+  }
+
+  async importSmsHistory(days: number): Promise<{ imported: number; queueFull: boolean }> {
+    const plugin = this.nativePluginOverride ?? getNativePlugin();
+    if (!plugin?.importSmsHistory) throw new Error("SMS history requires the standalone Android app.");
+    const result = await plugin.importSmsHistory({ days });
+    await this.drainPendingNotifications();
+    return result;
+  }
+
   async requestReviewNotifications(): Promise<boolean> {
     const plugin = this.nativePluginOverride ?? getNativePlugin();
     try { return (await plugin?.requestReviewNotifications?.())?.granted || false; }
@@ -530,12 +587,12 @@ export class NotificationTrackingService {
 
     if (await this.checkExistingLedgerDuplicate(item.parsedTransaction)) {
       if (sharedRepayment) {
-        const ref = item.parsedTransaction.referenceNumber; const existing = ref ? await this.uow.transactions.getByExternalId(`kotak_notif_${ref}`) : null;
+        const ref = item.parsedTransaction.referenceNumber; const existing = ref ? await this.uow.transactions.getByExternalId(`${item.parsedTransaction.bank ?? "kotak"}_notif_${ref}`) : null;
         if (!existing?.sharedRepayment || existing.sharedRepayment.groupId !== sharedRepayment.groupId || existing.sharedRepayment.memberId !== sharedRepayment.memberId) throw new Error("This incoming payment is already recorded. Edit it in Atlas Finance to match its repayment.");
       }
       if (sharedSplit) {
         const reference = item.parsedTransaction.referenceNumber;
-        const existing = reference ? await this.uow.transactions.getByExternalId(`kotak_notif_${reference}`) : null;
+        const existing = reference ? await this.uow.transactions.getByExternalId(`${item.parsedTransaction.bank ?? "kotak"}_notif_${reference}`) : null;
         if (!existing?.sharedSplit || JSON.stringify(existing.sharedSplit) !== JSON.stringify(sharedSplit)) throw new Error("This payment is already recorded. Open it in Atlas Finance to add or change its split; no duplicate payment was created.");
       }
       item.status = "approved";
@@ -558,7 +615,7 @@ export class NotificationTrackingService {
       categoryId: approvedCategory,
       source: "notification",
       externalId: item.parsedTransaction.referenceNumber
-        ? `kotak_notif_${item.parsedTransaction.referenceNumber}`
+        ? `${item.parsedTransaction.bank ?? "kotak"}_notif_${item.parsedTransaction.referenceNumber}`
         : undefined,
       occurredAt: item.parsedTransaction.occurredAt,
       status: "posted",
@@ -596,7 +653,7 @@ export class NotificationTrackingService {
     if (!plugin) return;
     const pending = await plugin.getPendingNotifications();
     const ids = pending.notifications.filter((event) => {
-      const result = KotakNotificationParser.parse(event);
+      const result = parseBankAlert(event);
       return result.transaction?.normalizedFingerprint === item.parsedTransaction.normalizedFingerprint;
     }).map((event) => event.id);
     await plugin.acknowledgeNotifications({ ids: ids.length ? ids : [item.rawEventId] });

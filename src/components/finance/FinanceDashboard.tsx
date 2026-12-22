@@ -80,6 +80,7 @@ const SavingsPocketModal = dynamic(() => import("@/components/finance/SavingsPoc
 const PocketHistoryModal = dynamic(() => import("@/components/finance/PocketHistoryModal"));
 const CategorizationReviewModal = dynamic(() => import("@/components/finance/CategorizationReviewModal"));
 const RecurringPaymentsModal = dynamic(() => import("@/components/finance/RecurringPaymentsModal"));
+const MoneyQuestionsModal = dynamic(() => import("@/components/finance/MoneyQuestionsModal"));
 const StatementImportModal = dynamic(() => import("@/components/finance/StatementImportModal"));
 const BankIntegrationModal = dynamic(() => import("@/components/finance/BankIntegrationModal"));
 const SyncSettingsModal = dynamic(() => import("@/components/finance/SyncSettingsModal"));
@@ -162,6 +163,7 @@ export default function FinanceDashboardPage() {
   const [isCategorizationModalOpen, setIsCategorizationModalOpen] = useState(false);
   const [isRecurringModalOpen, setIsRecurringModalOpen] = useState(false);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+  const [isMoneyQuestionsOpen,setIsMoneyQuestionsOpen]=useState(false);
   const [isBankModalOpen, setIsBankModalOpen] = useState(false);
   const [uncategorizedCount, setUncategorizedCount] = useState(0);
   const [detectedRecurringCount, setDetectedRecurringCount] = useState(0);
@@ -520,12 +522,12 @@ export default function FinanceDashboardPage() {
     <div className="atlas-finance af-shell" data-finance-theme={theme} aria-busy={isLoading}>
       <div className="af-workspace">
         <header className="glass-masthead">
-          <Link href="/secret" className="glass-back" aria-label="Return to Atlas"><ArrowLeft size={20}/></Link>
+          {process.env.NEXT_PUBLIC_FINANCE_ONLY !== "true" && <Link href="/secret" className="glass-back" aria-label="Return to Atlas"><ArrowLeft size={20}/></Link>}
           <div><h1>Atlas Finance</h1></div>
           <FinanceThemePicker value={theme} onChange={setTheme}/>
           <button className="glass-bell" aria-label={`${pendingFinanceCount} transactions awaiting approval`} onClick={()=>setIsKotakModalOpen(true)}><BellRing size={18}/>{pendingFinanceCount>0 && <b>{pendingFinanceCount}</b>}</button>
         </header>
-        <div className="glass-demo-note"><span>Personal finance</span><Link href="/secret/control-room?tab=cloud">Cloud storage<ArrowUpRight size={13}/></Link></div>
+        <div className="glass-demo-note"><span>Personal finance</span><Link href={process.env.NEXT_PUBLIC_FINANCE_ONLY === "true" ? "/secret/finance/cloud" : "/secret/control-room?tab=cloud"}>Cloud storage<ArrowUpRight size={13}/></Link></div>
         {accounts.some(a=>a.currency!=="INR")&&<p className="af-load-notice">Summary totals are INR only. Other currencies stay separate in your wallet and activity; no exchange rate is applied.</p>}
         <nav role="tablist" aria-label="Finance sections" className="af-navigation">{tabs.map(tab=><button key={tab.id} role="tab" aria-selected={activeTab===tab.id} onClick={()=>{setActiveTab(tab.id);window.scrollTo({top:0});}}><tab.icon size={19}/><span>{tab.label}</span></button>)}</nav>
         {loadError&&<div className="af-load-notice" role="alert">{loadError}<button onClick={()=>void refreshAll()}>Try again</button></div>}
@@ -779,6 +781,7 @@ export default function FinanceDashboardPage() {
             {label:"Trip spending",description:"Trips, advance bookings and travel budgets",icon:Wallet,action:()=>window.dispatchEvent(new Event("open-finance-trips"))},
             {label:"Import a statement",description:"Bring your past payments along",icon:FileUp,action:()=>setIsImportModalOpen(true)},
             {label:"Bills & subscriptions",description:`${detectedRecurringCount || "Review"} recurring payments`,icon:Repeat,action:()=>setIsRecurringModalOpen(true)},
+            {label:"Ask My Money",description:"Private offline spending insights",icon:Sparkles,action:()=>setIsMoneyQuestionsOpen(true)},
             {label:"Category rules",description:`${uncategorizedCount} transactions to organise`,icon:Sparkles,action:()=>setIsCategorizationModalOpen(true)},
             {label:"Storage & sync",description:pendingOutboxCount ? `${pendingOutboxCount} changes saved locally` : "Your data, your device",icon:Cloud,action:()=>setIsSyncModalOpen(true)},
             {label:"Bank connections",description:"Connection options and imports",icon:Landmark,action:()=>setIsBankModalOpen(true)},
@@ -885,6 +888,7 @@ export default function FinanceDashboardPage() {
         categories={categories}
       />)}
 
+      {isMoneyQuestionsOpen && <MoneyQuestionsModal onClose={()=>setIsMoneyQuestionsOpen(false)} transactions={transactions} categories={categories}/> }
       {isImportModalOpen && (<StatementImportModal
         isOpen={isImportModalOpen}
         onClose={() => setIsImportModalOpen(false)}

@@ -54,6 +54,29 @@ public final class AtlasCompanionPolicy {
     return result;
   }
 
+  /** Finance uses the signing identity of the installed Atlas app, verified by the native installer. */
+  public static JSONObject financeCandidate(JSONObject manifest) throws Exception {
+    if (manifest.optInt("schemaVersion") != 1) throw new IllegalArgumentException("Unsupported app catalog");
+    JSONArray entries = manifest.getJSONArray("packages");
+    if (entries.length() > 4) throw new IllegalArgumentException("App catalog too large");
+    JSONObject result = null;
+    String base = "https://github.com/" + AtlasUpdatePolicy.REPOSITORY + "/releases/download/";
+    for (int i = 0; i < entries.length(); i++) {
+      JSONObject entry = entries.getJSONObject(i);
+      if (!"com.lifeatlas.finance".equals(entry.optString("packageId"))) continue;
+      if (result != null) throw new IllegalArgumentException("Duplicate Finance entry");
+      positiveInteger(entry, "versionCode", Integer.MAX_VALUE); positiveInteger(entry, "bytes", AtlasUpdatePolicy.MAX_APK);
+      String url = entry.optString("url");
+      if (!AtlasUpdatePolicy.releaseAsset(url) || !url.substring(base.length()).matches("atlas-finance-[A-Za-z0-9._-]+/atlas-finance\\.apk")
+          || !entry.optString("sha256").matches("[a-f0-9]{64}") || !entry.optString("signerSha256").matches("[a-f0-9]{64}")
+          || entry.optString("versionName").isEmpty() || entry.optString("versionName").length() > 80)
+        throw new IllegalArgumentException("Untrusted Finance release");
+      result = new JSONObject(entry.toString());
+      String notes = manifest.optString("notes"); result.put("notes", notes.substring(0, Math.min(4000, notes.length())));
+    }
+    return result;
+  }
+
   private static long positiveInteger(JSONObject object, String key, long maximum) {
     Object raw = object.opt(key);
     if (!(raw instanceof Number))

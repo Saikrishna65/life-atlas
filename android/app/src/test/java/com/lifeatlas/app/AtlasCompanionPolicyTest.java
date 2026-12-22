@@ -86,4 +86,10 @@ public class AtlasCompanionPolicyTest {
       }
     }
   }
+  @Test public void financeCatalogAcceptsOnlyItsOwnFixedReleasePath() throws Exception {
+    JSONObject finance = entry().put("packageId", "com.lifeatlas.finance").put("url", "https://github.com/Saikrishna65/life-atlas/releases/download/atlas-finance-1/atlas-finance.apk");
+    assertNotNull(AtlasCompanionPolicy.financeCandidate(manifest(finance)));
+    assertNull(AtlasCompanionPolicy.candidate(manifest(finance)));
+    try { AtlasCompanionPolicy.financeCandidate(manifest(finance.put("url", "https://example.com/atlas-finance.apk"))); fail(); } catch (IllegalArgumentException expected) {}
+  }
 }

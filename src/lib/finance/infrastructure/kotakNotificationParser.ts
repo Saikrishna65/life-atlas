@@ -235,9 +235,11 @@ export class KotakNotificationParser {
     const lower = text.toLowerCase();
 
     // Check refund first
-    if (/\b(refund of|refund credited|cashback credited|refund received)\b/i.test(lower)) {
+    if (/\b(refund of|refund credited|cashback credited|refund received|amount reversed)\b/i.test(lower)) {
       return { direction: "inflow", isRefund: true };
     }
+
+    if (/\bcashback\b.*\bsent to your\b/i.test(lower)) return { direction: "inflow", isRefund: true };
 
     // Inflow keywords
     const isInflow = /\b(credited|received|deposited|salary)\b/i.test(lower);
@@ -287,7 +289,7 @@ export class KotakNotificationParser {
     // Matches transaction amount:
     // e.g. "Rs. 1,250.00", "Rs.550", "INR 80,000", "₹ 450.50"
     const amountRegexes = [
-      /(?:sent|received|debited|credited|spent|paid|refund of|transfer of)\s*(?:rs\.?|inr|₹)?\s*([0-9,]+(?:\.[0-9]{1,2})?)/i,
+      /(?:sent|received|debited|credited|spent|paid|refund of|transfer of|withdrawn)\s*(?:rs\.?|inr|₹)\s*([0-9,]+(?:\.[0-9]{1,2})?)/i,
       /(?:rs\.?|inr|₹)\s*([0-9,]+(?:\.[0-9]{1,2})?)\s*(?:debited|credited|spent|sent|received|paid|withdrawn)/i,
       /(?:rs\.?|inr|₹)\s*([0-9,]+(?:\.[0-9]{1,2})?)/i,
     ];
@@ -372,6 +374,8 @@ export class KotakNotificationParser {
 
     // B. Outflow: "to <MERCHANT> on", "at <MERCHANT> on", "to VPA <VPA>"
     if (direction === "outflow") {
+      const outgoingVpa = text.match(/\bto\s+(?:vpa\s+)?([A-Za-z0-9._-]+@[A-Za-z0-9._-]+)(?=\s|[,;]|$)/i);
+      if (outgoingVpa?.[1]) return outgoingVpa[1].replace(/[.]+$/, "");
       const vpaMatch = text.match(/(?:to\s+vpa|for\s+vpa)\s+([A-Za-z0-9\.\-_@]+)/i);
       if (vpaMatch && vpaMatch[1]) {
         return vpaMatch[1].trim();
@@ -395,6 +399,8 @@ export class KotakNotificationParser {
 
     // C. Inflow: "from <SENDER> on", "by <EMPLOYER> towards"
     if (direction === "inflow") {
+      const incomingVpa = text.match(/\bfrom\s+(?:vpa\s+)?([A-Za-z0-9._-]+@[A-Za-z0-9._-]+)(?=\s|[,;]|$)/i);
+      if (incomingVpa?.[1]) return incomingVpa[1].replace(/[.]+$/, "");
       const fromMatch = text.match(/\bfrom\s+([A-Za-z0-9\s\.\-_&]+?)(?:\s+on\s+\d|\.|\s+ref|\s+avl|\s+upi\s+ref)/i);
       if (fromMatch && fromMatch[1]) {
         return fromMatch[1].trim();

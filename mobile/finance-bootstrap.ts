@@ -1,0 +1,12 @@
+import {beginAppStartup} from "../src/lib/performance/metrics";
+import {installMobileNetwork} from "./network";
+import {installNativeDownloads} from "./downloads";
+import {installLaunchRoutes} from "./launch-routes";
+import {navigate} from "./navigation";
+beginAppStartup();
+installMobileNetwork();
+installNativeDownloads();
+const launches=installLaunchRoutes(window);
+if (!/^\/secret\/finance(?:\/|$)/.test(location.pathname)) history.replaceState({},"","/secret/finance");
+launches.ready(route=>navigate(/^\/secret\/finance(?:[/?]|$)/.test(route)?route:"/secret/finance",true));
+void import("./FinanceApp").then(({mountFinance})=>mountFinance()).catch(()=>{document.body.textContent="Atlas Finance could not open. Reopen the app to try again; your saved data is unchanged.";});

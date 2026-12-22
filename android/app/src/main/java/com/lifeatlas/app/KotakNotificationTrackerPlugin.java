@@ -2,6 +2,10 @@ package com.lifeatlas.app;
 
 import android.content.ComponentName;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.database.Cursor;
+import android.provider.Telephony;
+import androidx.core.content.ContextCompat;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -22,7 +26,7 @@ import java.lang.ref.WeakReference;
 import java.util.HashSet;
 import java.util.Set;
 
-@CapacitorPlugin(name = "KotakNotificationTracker", permissions = { @Permission(alias = "reviewNotifications", strings = { Manifest.permission.POST_NOTIFICATIONS }) })
+@CapacitorPlugin(name = "KotakNotificationTracker", permissions = { @Permission(alias = "reviewNotifications", strings = { Manifest.permission.POST_NOTIFICATIONS }), @Permission(alias = "financeSms", strings = { Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS }) })
 public class KotakNotificationTrackerPlugin extends Plugin {
     private static WeakReference<KotakNotificationTrackerPlugin> active = new WeakReference<>(null);
     @Override public void load() { active = new WeakReference<>(this); }
@@ -53,9 +57,42 @@ public class KotakNotificationTrackerPlugin extends Plugin {
         if (granted) FinanceReviewNotifications.restorePending(getContext());
         call.resolve(new JSObject().put("granted", granted));
     }
+    private boolean financePackage() { return "com.lifeatlas.finance".equals(getContext().getPackageName()); }
+    private boolean smsGranted() { return financePackage() && ContextCompat.checkSelfPermission(getContext(), Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED && ContextCompat.checkSelfPermission(getContext(), Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED; }
+    @PluginMethod public void requestSmsAccess(PluginCall call) {
+        if (!financePackage()) { call.resolve(new JSObject().put("granted", false)); return; }
+        if (smsGranted()) smsPermissionResult(call);
+        else requestPermissionForAlias("financeSms", call, "smsPermissionResult");
+    }
+    @PermissionCallback private void smsPermissionResult(PluginCall call) {
+        call.resolve(new JSObject().put("granted", smsGranted()));
+    }
+    @PluginMethod public void importSmsHistory(PluginCall call) {
+        if (!smsGranted() || !BankNotificationStore.enabled(getContext())) { call.reject("Enable Finance SMS capture and grant permission first."); return; }
+        int days = call.getInt("days", 30);
+        if (days != 30 && days != 90 && days != 180 && days != 365) { call.reject("Choose a supported date range."); return; }
+        getBridge().execute(() -> {
+            int imported = 0;
+            boolean full = false;
+            long since = System.currentTimeMillis() - days * 86400000L;
+            String[] columns = { Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE_SENT, Telephony.Sms.DATE };
+            try (Cursor cursor = getContext().getContentResolver().query(Telephony.Sms.Inbox.CONTENT_URI, columns,
+                    Telephony.Sms.DATE + " >= ? AND (UPPER(address) LIKE ? OR UPPER(address) LIKE ? OR UPPER(address) LIKE ? OR UPPER(address) LIKE ? OR UPPER(address) LIKE ?)", new String[]{Long.toString(since), "%KOTAKB%", "%HDFCBK%", "%SBIINB%", "%ICICIB%", "%AXISBK%"}, Telephony.Sms.DATE + " ASC")) {
+                if (cursor == null) { call.reject("SMS history is unavailable."); return; }
+                while (cursor.moveToNext()) {
+                    if (!smsGranted() || !BankNotificationStore.enabled(getContext())) break;
+                    if (BankNotificationStore.pending(getContext()).length() >= 1000) { full = true; break; }
+                    long timestamp = cursor.getLong(2); if (timestamp <= 0) timestamp = cursor.getLong(3);
+                    if (FinanceSmsReceiver.capture(getContext(), cursor.getString(0), cursor.getString(1), timestamp, false)) imported++;
+                }
+                signalNotification();
+                call.resolve(new JSObject().put("imported", imported).put("queueFull", full));
+            } catch (Exception ignored) { call.reject("SMS history could not be imported. Captured alerts remain queued."); }
+        });
+    }
     @PluginMethod public void getTrackingStatus(PluginCall call) {
         try {
-            JSObject status = new JSObject().put("enabled", BankNotificationStore.enabled(getContext())).put("permissionGranted", granted())
+            JSObject status = new JSObject().put("enabled", BankNotificationStore.enabled(getContext())).put("permissionGranted", granted() || smsGranted()).put("notificationPermissionGranted", granted()).put("smsAvailable", financePackage()).put("smsGranted", smsGranted())
                 .put("pendingCount", BankNotificationStore.pending(getContext()).length()).put("reviewNotificationsGranted", FinanceReviewNotifications.allowed(getContext()));
             for (String key : new String[]{"lastEventTime", "lastTransactionTime", "lastError"}) status.put(key, BankNotificationStore.string(getContext(), key) == null ? org.json.JSONObject.NULL : BankNotificationStore.string(getContext(), key));
             for (String key : new String[]{"eventsReceivedCount", "duplicatesIgnoredCount"}) status.put(key, BankNotificationStore.count(getContext(), key));

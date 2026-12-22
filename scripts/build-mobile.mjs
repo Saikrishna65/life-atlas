@@ -5,7 +5,8 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { lazyStyles, staticBytes } from "./mobile-assets.mjs";
 const root = process.cwd();
-const output = path.join(root, "mobile-dist");
+const financeOnly = process.env.ATLAS_FINANCE_ONLY === "1";
+const output = path.join(root, financeOnly ? "finance-dist" : "mobile-dist");
 await fs.rm(output, { recursive: true, force: true });
 await fs.mkdir(output, { recursive: true });
 const aliases = {
@@ -15,7 +16,7 @@ const aliases = {
   "next/dynamic": "dynamic.tsx",
 };
 const result = await build({
-  entryPoints: ["mobile/bootstrap.ts"],
+  entryPoints: [financeOnly ? { in: "mobile/finance-bootstrap.ts", out: "bootstrap" } : "mobile/bootstrap.ts"],
   bundle: true,
   splitting: true,
   format: "esm",
@@ -34,6 +35,7 @@ const result = await build({
   define: {
     "process.env.NODE_ENV": '"production"',
     "process.env.NEXT_PUBLIC_OFFLINE_APP": '"true"',
+    "process.env.NEXT_PUBLIC_FINANCE_ONLY": JSON.stringify(financeOnly ? "true" : "false"),
     "process.env.npm_lifecycle_event": '""',
     "process.env.NEXT_PUBLIC_MOBILE_API_ORIGIN": JSON.stringify(
       process.env.NEXT_PUBLIC_MOBILE_API_ORIGIN ||
@@ -127,7 +129,7 @@ const startup = {
   initialCSSBytes: initialCSS ? result.metafile.outputs[initialCSS].bytes : 0,
   homeJSBytes: staticBytes(
     result.metafile.outputs,
-    ["mobile-dist/bootstrap.js", appEntry?.[0], homeEntry?.[0]].filter(Boolean),
+    [path.relative(root, path.join(output, "bootstrap.js")), appEntry?.[0], homeEntry?.[0]].filter(Boolean),
   ),
 };
 await fs.writeFile(
@@ -136,7 +138,7 @@ await fs.writeFile(
 );
 await fs.writeFile(
   path.join(output, "index.html"),
-  '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#05070a"><title>Atlas</title>' +
+  '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#05070a"><title>' + (financeOnly ? "Atlas Finance" : "Atlas") + '</title>' +
     cssLinks +
     '<style>:root{--font-display:Georgia;--font-sans:Arial;--font-body:Arial}body{margin:0}</style></head><body><div id="root"></div><script type="module" src="/bootstrap.js"></script></body></html>',
 );
@@ -163,11 +165,11 @@ if (
 await fs.writeFile(
   path.join(output, "build-info.json"),
   JSON.stringify({
-    mode: "bundled-offline",
+    mode: financeOnly ? "finance-only-offline" : "bundled-offline",
     builtAt: new Date().toISOString(),
-    screens: routes.length,
+    screens: financeOnly ? 4 : routes.length,
   }),
 );
 console.log(
-  `Bundled offline app: ${Object.keys(result.metafile.outputs).length} assets`,
+  `Bundled ${financeOnly ? "Finance" : "Atlas"} app: ${Object.keys(result.metafile.outputs).length} assets`,
 );

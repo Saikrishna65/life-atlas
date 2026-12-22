@@ -258,4 +258,18 @@ describe("Atlas Finance: Kotak Notification Tracking Service", () => {
     const allTxns = await uow.transactions.query({});
     assert.strictEqual(allTxns.length, 0);
   });
+  test("explicit auto-post records only reference-backed direct SMS with a matched rule", async () => {
+    const previous=Object.getOwnPropertyDescriptor(globalThis,"localStorage");
+    Object.defineProperty(globalThis,"localStorage",{configurable:true,value:{getItem:(key:string)=>key==="atlas-finance-auto-post-v1"?"true":null}});
+    try {
+      await categorizationService.saveRule({name:"Exact Swiggy",matchType:"exact",pattern:"swiggy",categoryId:"cat_food_dining",direction:"outflow",priority:1});
+      const direct:RawNotificationEvent={id:"direct-known",packageName:"atlas.finance.sms",sender:"JD-KOTAKB-S",title:"JD-KOTAKB-S",text:"Sent Rs.450.00 from Kotak Bank AC X1234 to SWIGGY on 27-Oct-26. UPI Ref 429182736452.",postTime:Date.now(),postTimeIso:"2026-10-27T14:30:00.000Z"};
+      await trackingService.processRawEvents([direct]);
+      assert.equal((await uow.transactions.query({})).length,1);
+      await trackingService.processRawEvents([direct]);
+      assert.equal((await uow.transactions.query({})).length,1);
+      await trackingService.processRawEvents([{...direct,id:"unknown",text:direct.text.replace("SWIGGY","Unknown Person").replace("429182736452","429182736453")}]);
+      assert.equal(trackingService.getReviewQueue().length,1);
+    } finally { if(previous)Object.defineProperty(globalThis,"localStorage",previous);else Reflect.deleteProperty(globalThis,"localStorage"); }
+  });
 });
