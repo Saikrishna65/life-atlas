@@ -261,3 +261,20 @@ model WebsiteSection {
   data Json
   updatedAt DateTime @default(now()) @updatedAt
 }
+
+// Short-lived browser handoff and revocable Android sessions. No ledger records.
+model FinanceLoginGrant {
+  challenge String @id
+  subject   String
+  email     String
+  expiresAt DateTime
+  @@index([expiresAt])
+}
+
+model FinanceDeviceSession {
+  tokenHash String @id
+  subject   String
+  email     String
+  expiresAt DateTime
+  @@index([expiresAt])
+}
