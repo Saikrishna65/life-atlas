@@ -1,11 +1,18 @@
-import React,{lazy,Suspense,useEffect} from "react";
+import React,{lazy,Suspense,useEffect,useState,useCallback} from "react";
 import {App} from "@capacitor/app";
 import {Capacitor,registerPlugin} from "@capacitor/core";
+import {StatusBar,Style} from "@capacitor/status-bar";
 import {createRoot} from "react-dom/client";
 import {navigate,usePathname} from "./navigation";
 import {beginFinanceAutomaticCloudSync} from "../src/lib/cloud-vault/financeSync";
 import SecretAppGuard from "../src/components/secret/SecretAppGuard";
+import FinanceWelcome from "../src/components/finance/FinanceWelcome";
+import {financeAccount,financeLoginPending} from "../src/lib/account/finance-client";
+import {FINANCE_SIGN_IN_REQUEST,requiresFinanceWelcome} from "../src/lib/account/finance-onboarding";
+import {getCloudLink} from "../src/lib/cloud-vault/client";
 import "../src/app/globals.css";
+import "../src/app/secret/finance/finance-refinements.css";
+import {isFinanceTheme,THEME_STORAGE_KEY,type FinanceTheme} from "../src/components/finance/FinanceThemePicker";
 const smsInbox=registerPlugin<{reconcileSmsInbox():Promise<{more:boolean;queueFull:boolean}>}>("KotakNotificationTracker");
 const Dashboard=lazy(()=>import("../src/app/secret/finance/page"));
 const Review=lazy(()=>import("../src/app/secret/finance/review/page"));
@@ -13,11 +20,28 @@ const Shared=lazy(()=>import("../src/app/secret/finance/shared/page"));
 const Cloud=lazy(()=>import("../src/components/finance/FinanceRecovery"));
 function FinanceApp(){
  const path=usePathname();
- useEffect(()=>beginFinanceAutomaticCloudSync(),[]);
+ const [theme,setTheme]=useState<FinanceTheme>(()=>{try{const saved=localStorage.getItem(THEME_STORAGE_KEY);return isFinanceTheme(saved)?saved:"ocean";}catch{return "ocean";}});
+ useEffect(()=>{const update=(event:Event)=>{const value=(event as CustomEvent<unknown>).detail;if(isFinanceTheme(value))setTheme(value);};window.addEventListener("atlas-finance-theme-changed",update);return()=>window.removeEventListener("atlas-finance-theme-changed",update);},[]);
+ const [welcome,setWelcome]=useState(()=>requiresFinanceWelcome(Capacitor.isNativePlatform(),financeAccount(),financeLoginPending()));
+ useEffect(()=>{
+  if(!Capacitor.isNativePlatform())return;
+  const update=()=>{if(!financeAccount())setWelcome(true);};
+  const requested=()=>setWelcome(true);
+  window.addEventListener("atlas-finance-account",update);
+  window.addEventListener(FINANCE_SIGN_IN_REQUEST,requested);
+  return()=>{window.removeEventListener("atlas-finance-account",update);window.removeEventListener(FINANCE_SIGN_IN_REQUEST,requested);};
+ },[]);
+ useEffect(()=>{document.documentElement.dataset.financeAppearance=theme;return()=>{delete document.documentElement.dataset.financeAppearance;};},[theme]);
+ useEffect(()=>{if(Capacitor.isNativePlatform())void StatusBar.setStyle({style:welcome||path==="/secret/finance/cloud"||theme==="midnight"?Style.Dark:Style.Light}).catch(()=>{});},[welcome,path,theme]);
+ const finishWelcome=useCallback(()=>{navigate("/secret/finance/cloud",true);setWelcome(false);},[]);
+ // If the process stopped after account redemption but before backup enrollment,
+ // open backup & restore to finish connecting without asking for a code.
+ useEffect(()=>{if(Capacitor.isNativePlatform()&&!welcome&&financeAccount()&&!getCloudLink())navigate("/secret/finance/cloud",true);},[welcome]);
+ useEffect(()=>{if(welcome)return;return beginFinanceAutomaticCloudSync();},[welcome]);
  // The dashboard reconciles and drains the ledger itself. Other Finance screens
  // also recover missed inbox rows into the durable native queue on resume.
  useEffect(()=>{
-  if(path==="/secret/finance"||!Capacitor.isNativePlatform())return;
+  if(welcome||path==="/secret/finance"||!Capacitor.isNativePlatform())return;
   let disposed=false,running=false;
   const check=async()=>{if(disposed||running)return;running=true;try{
     for(let i=0;i<4&&!disposed;i++){const result=await smsInbox.reconcileSmsInbox();if(!result.more||result.queueFull)break;}
@@ -25,9 +49,10 @@ function FinanceApp(){
   void check();
   const resume=App.addListener("appStateChange",({isActive})=>{if(isActive)void check();});
   return()=>{disposed=true;void resume.then(listener=>listener.remove());};
- },[path]);
+ },[path,welcome]);
  useEffect(()=>{if(!["/secret/finance","/secret/finance/review","/secret/finance/shared","/secret/finance/cloud"].includes(path))navigate("/secret/finance",true);},[path]);
  const Page=path==="/secret/finance/review"?Review:path==="/secret/finance/shared"?Shared:path==="/secret/finance/cloud"?Cloud:Dashboard;
- return <SecretAppGuard><div className="atlas-private-shell min-h-screen bg-surface text-foreground font-body relative overflow-x-hidden"><div className="relative pt-[max(env(safe-area-inset-top),1.25rem)] pb-[max(env(safe-area-inset-bottom),1.25rem)] px-3.5 sm:px-6 md:px-8"><Suspense fallback={<p role="status">Opening Atlas Finance…</p>}><Page/></Suspense></div></div></SecretAppGuard>;
+ if(welcome)return <SecretAppGuard><FinanceWelcome onComplete={finishWelcome}/></SecretAppGuard>;
+ return <SecretAppGuard><div className="atlas-private-shell finance-refined-shell min-h-screen bg-surface text-foreground font-body relative overflow-x-hidden" data-finance-theme={theme}><div className="relative pt-[max(env(safe-area-inset-top),1.25rem)] pb-[max(env(safe-area-inset-bottom),1.25rem)] px-3.5 sm:px-6 md:px-8"><Suspense fallback={<p role="status">Opening Atlas Finance…</p>}><Page/></Suspense></div></div></SecretAppGuard>;
 }
 export function mountFinance(){createRoot(document.getElementById("root")!).render(<FinanceApp/>);}

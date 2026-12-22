@@ -1,9 +1,25 @@
 "use client";
-import {useState} from "react";
+import {useEffect,useRef,useState} from "react";
+import {ArrowUp, Sparkles, ShieldCheck, MessageCircle, RotateCcw} from "lucide-react";
 import {Modal} from "./FinanceDialog";
 import {answerMoneyQuestion,type MoneyAnswer} from "@/lib/finance/application/moneyQuestions";
 import type {Transaction,FinanceCategory} from "@/lib/finance/domain/models";
+type Exchange={id:number;question:string;result:MoneyAnswer};
+const suggestions=["How much did I spend this month?","Top merchants this month","Where did I overspend this week?","How much did I save last month?","Compare this month with last month"];
 export default function MoneyQuestionsModal({onClose,transactions,categories}:{onClose:()=>void;transactions:Transaction[];categories:FinanceCategory[]}){
- const [question,setQuestion]=useState("");const [result,setResult]=useState<MoneyAnswer>();const ask=(q:string)=>{setQuestion(q);setResult(answerMoneyQuestion(q,transactions,categories));};
- return <Modal isOpen onClose={onClose} title="Ask My Money"><div className="space-y-4"><p>Ask a supported question about your recorded transactions. Calculations stay on this device.</p><div className="flex flex-wrap gap-2">{["How much did I spend this month?","Top merchants this month","Where did I overspend this week?","How much did I save last month?","Compare this month with last month"].map(q=><button key={q} className="af-text-button" onClick={()=>ask(q)}>{q}</button>)}</div><form onSubmit={e=>{e.preventDefault();if(question.trim())ask(question);}}><label className="block">Your question<input value={question} maxLength={160} onChange={e=>setQuestion(e.target.value)} placeholder="How much did I spend on groceries?"/></label><button disabled={!question.trim()} className="af-primary" type="submit">Ask</button></form>{result&&<section className="af-section" aria-live="polite"><p>{result.period} · {result.matchedTransactions} recorded transactions</p><p className="whitespace-pre-line">{result.answer}</p></section>}</div></Modal>;
+ const [question,setQuestion]=useState("");const [messages,setMessages]=useState<Exchange[]>([]);const last=useRef<HTMLDivElement>(null);const nextId=useRef(0);
+ const ask=(input:string)=>{const q=input.trim();if(!q)return;const result=answerMoneyQuestion(q,transactions,categories);setMessages(prev=>[...prev,{id:++nextId.current,question:q,result}].slice(-30));setQuestion("");};
+ useEffect(()=>{if(messages.length)last.current?.scrollIntoView({block:"nearest",behavior:window.matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth"});},[messages]);
+ return <Modal isOpen onClose={onClose} title="Ask My Money" subtitle="Private, on-device spending insights">
+  <div className="finance-chat">
+   {!messages.length?<div className="finance-chat-intro"><span><Sparkles size={26}/></span><h3>What would you like to know?</h3><p>Ask about spending, income, merchants or your recorded cash flow.</p></div>:<div className="finance-chat-top"><span><ShieldCheck size={15}/> Calculated on your device</span><button onClick={()=>setMessages([])} aria-label="Clear conversation"><RotateCcw size={16}/> Clear</button></div>}
+   <div className="finance-chat-history" role="log" aria-label="Money questions conversation" aria-live="polite">
+   {messages.map(m=><div className="finance-chat-exchange" key={m.id}><div className="finance-chat-user">{m.question}</div><div className="finance-chat-answer"><Sparkles size={17}/><div><p>{m.result.answer}</p><small>{m.result.period} · {m.result.matchedTransactions} recorded transactions</small></div></div></div>)}
+   <div ref={last}/>
+   </div>
+   <div className="finance-chat-prompts" aria-label="Suggested questions">{suggestions.map(q=><button key={q} type="button" onClick={()=>ask(q)}><MessageCircle size={14}/>{q}</button>)}</div>
+   <form className="finance-chat-composer" onSubmit={e=>{e.preventDefault();ask(question);}}><label className="sr-only" htmlFor="finance-chat-question">Your question</label><input id="finance-chat-question" value={question} maxLength={160} onChange={e=>setQuestion(e.target.value)} placeholder="Ask about your spending…"/><button type="submit" disabled={!question.trim()} aria-label="Send question"><ArrowUp size={21}/></button></form>
+   <p className="finance-chat-foot"><ShieldCheck size={14}/> Offline calculations only. No raw SMS is sent.</p>
+  </div>
+ </Modal>;
 }

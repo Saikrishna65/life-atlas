@@ -30,7 +30,7 @@ export function useFinanceDialog(open: boolean, onClose: () => void) {
   }, [open, onClose]);
 }
 export function FinancePanelHeader({ title, subtitle, onClose, titleId }: {title: string; subtitle?: string; onClose: () => void; titleId?: string}) {
-  return <header className="finance-panel-header"><div className="finance-panel-heading"><span className="finance-panel-eyebrow">ATLAS FINANCE / YOUR MONEY</span><h2 id={titleId}>{title}</h2>{subtitle && <p>{subtitle}</p>}</div><button type="button" className="finance-panel-close" aria-label="Close dialog" onClick={onClose}><X size={20}/></button></header>;
+  return <header className="finance-panel-header"><div className="finance-panel-heading"><h2 id={titleId}>{title}</h2>{subtitle && <p>{subtitle}</p>}</div><button type="button" className="finance-panel-close" aria-label="Close dialog" onClick={onClose}><X size={20}/></button></header>;
 }
 export function Modal({isOpen,onClose,title,subtitle,children,maxWidthClassName="max-w-lg"}: ModalProps) {
   useFinanceDialog(isOpen,onClose);

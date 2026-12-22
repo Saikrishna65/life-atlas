@@ -41,6 +41,7 @@ import {
 
 interface KotakTrackingModalProps {
   isOpen: boolean;
+  initialTab?: "REVIEW" | "AUTOMATIC";
   onClose: () => void;
   trackingService: NotificationTrackingService;
   accounts: FinanceAccount[];
@@ -53,6 +54,7 @@ type ModalTab = "AUTOMATIC" | "PASTE" | "IMPORT" | "PRIVACY" | "REVIEW";
 
 export default function KotakTrackingModal({
   isOpen,
+  initialTab="REVIEW",
   onClose,
   trackingService,
   accounts,
@@ -61,7 +63,7 @@ export default function KotakTrackingModal({
   onOpenStatementImport,
 }: KotakTrackingModalProps) {
   const [selectedReviewId, setSelectedReviewId] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<ModalTab>("REVIEW");
+  const [activeTab, setActiveTab] = useState<ModalTab>(initialTab);
   const [alertText, setAlertText] = useState("");
   const [isParsing, setIsParsing] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
@@ -109,10 +111,10 @@ export default function KotakTrackingModal({
     if (isOpen) {
       trackingService.reconcileMissedSms().then(() => {
         loadReviewQueue();
-        if (trackingService.getReviewQueue().length) setActiveTab("REVIEW");
+        if (initialTab==="REVIEW"&&trackingService.getReviewQueue().length) setActiveTab("REVIEW");
       }).catch(() => loadReviewQueue());
     }
-  }, [isOpen, loadReviewQueue, trackingService]);
+  }, [isOpen, initialTab, loadReviewQueue, trackingService]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -371,7 +373,7 @@ export default function KotakTrackingModal({
       <div className="inbox-window relative w-full max-w-2xl max-h-[92vh] bg-white border border-slate-200 rounded-2xl shadow-2xl flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
         <header className="inbox-header review-masthead">
           <button onClick={onClose} aria-label="Close message import" className="review-back"><ArrowLeft size={21}/></button>
-          <div><h2 id="message-import-title">Bank messages</h2><p>Review. Confirm. Carry on.</p></div>
+          <div><h2 id="message-import-title">Bank messages</h2><p>Kotak transaction alerts</p></div>
           <span className="review-private"><ShieldCheck size={17}/><span>On device</span></span>
         </header>
         <div className="review-toolbar"><nav aria-label="Message tools"><button onClick={()=>setActiveTab("REVIEW")} aria-current={activeTab==="REVIEW" ? "page" : undefined}>Inbox <b>{reviewItems.length+unparsed.length}</b></button><button onClick={()=>setActiveTab("AUTOMATIC")} aria-current={activeTab==="AUTOMATIC" ? "page" : undefined}><SlidersHorizontal size={14}/>Capture</button></nav><details className="review-more"><summary>More <ChevronDown size={14}/></summary><div>{([["PASTE","Paste a message"],["IMPORT","Import statement"],["PRIVACY","Privacy & access"]] as const).map(([id,label])=><button key={id} onClick={event=>{setActiveTab(id);event.currentTarget.closest("details")?.removeAttribute("open");}}>{label}<ChevronRight size={14}/></button>)}</div></details></div>
@@ -759,7 +761,7 @@ export default function KotakTrackingModal({
 
           {/* TAB 4: REVIEW QUEUE (If items exist) */}
           {activeTab === "REVIEW" && unparsed.length > 0 && <section className="space-y-3"><h3>Messages that need a closer look</h3><p>Finance could not safely read these Kotak transaction formats. They remain on your phone until dismissed.</p>{unparsed.map(item=><article key={item.id} className="p-4 rounded-xl border border-slate-200 space-y-2"><p>{new Date(item.postTime).toLocaleString()}</p><p className="whitespace-pre-wrap break-words">{item.text}</p><button className="af-text-button" onClick={()=>{setAlertText(item.text);setParseResult(null);setActiveTab("PASTE");}}>Try manually</button><button className="af-text-button" onClick={()=>{if(confirm("Dismiss this alert without recording a transaction?"))void trackingService.dismissUnparsedSms(item.id).then(loadReviewQueue).catch(()=>setFeedbackMessage({type:"error",text:"Could not dismiss alert. It remains saved."}));}}>Dismiss</button></article>)}</section>}
-          {activeTab === "REVIEW" && reviewItems.length === 0 && unparsed.length===0 && <div className="finance-review-empty"><CheckCircle2 size={40} /><h3>You’re all caught up.</h3><p>New bank messages will appear here for your approval.</p></div>}
+          {activeTab === "REVIEW" && reviewItems.length === 0 && unparsed.length===0 && <div className="finance-review-empty"><CheckCircle2 size={40} /><h3>You’re all caught up.</h3><p>New bank messages will appear here for your approval.</p>{!trackingStatus?.enabled&&<button className="af-primary" onClick={()=>setActiveTab("AUTOMATIC")}>Set up capture</button>}</div>}
           {activeTab === "REVIEW" && reviewItems.length > 0 && (
             <div className="space-y-3">
               <div className="inbox-summary"><div><span>YOUR MONEY MOVES</span><h3>{reviewItems.length} awaiting approval</h3></div><span className="review-status-dot">Needs your review</span></div>

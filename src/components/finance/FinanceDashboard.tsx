@@ -14,6 +14,7 @@ import { syncFinanceWidget } from "@/lib/finance/financeWidgetSync";
 import FinanceSelect from "@/components/finance/FinanceSelect";
 
 import "@/app/secret/finance/finance.css";
+import "@/app/secret/finance/finance-refinements.css";
 import { App } from "@capacitor/app";
 import React, { useState, useEffect, useCallback, useMemo, useSyncExternalStore } from "react";
 import Link from "next/link";
@@ -41,6 +42,9 @@ import {
   Cloud,
   BellRing,
   LayoutDashboard,
+  Eye,
+  EyeOff,
+  MessageSquare,
 } from "lucide-react";
 import {
   IndexedDBUnitOfWork,
@@ -100,9 +104,16 @@ export default function FinanceDashboardPage() {
   });
   useEffect(() => {
     document.documentElement.dataset.financeTheme = theme;
+    window.dispatchEvent(new CustomEvent("atlas-finance-theme-changed",{detail:theme}));
     try { localStorage.setItem(THEME_STORAGE_KEY, theme); } catch { /* Theme still works when storage is unavailable. */ }
     return () => { delete document.documentElement.dataset.financeTheme; };
   }, [theme]);
+  const [hideBalances,setHideBalances]=useState(()=>{try{return localStorage.getItem("atlas-finance-hide-balances")==="true";}catch{return false;}});
+  const [haptics,setHaptics]=useState(()=>{try{return localStorage.getItem("atlas-finance-haptic-taps")==="true";}catch{return false;}});
+  const toggleBalances=()=>{const next=!hideBalances;setHideBalances(next);try{localStorage.setItem("atlas-finance-hide-balances",String(next));}catch{}};
+  const setHapticTaps=(value:boolean)=>{setHaptics(value);try{localStorage.setItem("atlas-finance-haptic-taps",String(value));}catch{}};
+  const tapFeedback=()=>{if(haptics&&process.env.NEXT_PUBLIC_FINANCE_ONLY==="true"&&!window.matchMedia("(prefers-reduced-motion: reduce)").matches){try{navigator.vibrate?.(10);}catch{}}};
+  const balanceText=(value:number,currency="INR")=>hideBalances?"••••":formatPaise(value,{currency});
   const realPendingCount = usePendingFinanceCount();
   const searchLocation=useSyncExternalStore(financeLocation,()=>window.location.search,()=>"");
   const routeOptions=new URLSearchParams(searchLocation);
@@ -178,6 +189,11 @@ export default function FinanceDashboardPage() {
   const [chosenReviewOpen, setIsKotakModalOpen] = useState<boolean|undefined>(undefined);
   const isKotakModalOpen=chosenReviewOpen ?? routeOptions.get("review")==="1";
   const [kotakTrackingActive, setKotakTrackingActive] = useState(false);
+  const [trackingSetupNeeded,setTrackingSetupNeeded]=useState(false);
+  const [initialKotakTab,setInitialKotakTab]=useState<"REVIEW"|"AUTOMATIC">("REVIEW");
+  const openKotak=(tab:"REVIEW"|"AUTOMATIC"="REVIEW")=>{setInitialKotakTab(tab);setIsKotakModalOpen(true);};
+  const [dismissedCapture,setDismissedCapture]=useState(()=>{try{return localStorage.getItem("atlas-finance-capture-dismissed")==="true";}catch{return false;}});
+  const dismissCapture=()=>{setDismissedCapture(true);try{localStorage.setItem("atlas-finance-capture-dismissed","true");}catch{}};
 
   // Transactions Filter State
   const [txnSearchQuery, setTxnSearchQuery] = useState("");
@@ -372,7 +388,7 @@ export default function FinanceDashboardPage() {
 
   useEffect(() => {
     const refresh = () => { void refreshAll(); };
-    const status = () => { void notificationTrackingService.getStatus().then(value => setKotakTrackingActive(value.enabled && value.permissionGranted)).catch(() => {}); };
+    const status = () => { void notificationTrackingService.getStatus().then(value => {setKotakTrackingActive(value.enabled && (value.smsGranted||value.permissionGranted));setTrackingSetupNeeded(value.isNativeAndroid&&!(value.enabled&&(value.smsAvailable?value.smsGranted:value.permissionGranted)));}).catch(() => {}); };
     const visible = () => { if (!document.hidden) { refresh(); status(); } };
     window.addEventListener("finance-notifications-updated", status);
     document.addEventListener("visibilitychange", visible);
@@ -482,27 +498,27 @@ export default function FinanceDashboardPage() {
           <button className="af-account-open" onClick={() => { setTxnAccountFilter(account.id); setActiveTab("TRANSACTIONS"); }}>
             <strong>{account.name}</strong>
             <span className="af-account-number">{account.metadata?.accountNumberLast4 ? `•••• ${account.metadata.accountNumberLast4}` : account.metadata?.institutionName || "Personal account"}</span>
-            <b>{formatPaise(summary?.availableBalancePaise ?? account.currentBalancePaise,{currency:account.currency})}</b>
+            <b>{balanceText(summary?.availableBalancePaise ?? account.currentBalancePaise,account.currency)}</b>
             <span className="af-balance-sublabel">{account.accountType==="credit"?"Posted card balance":isAllocated||transactions.some(t=>t.accountId===account.id&&t.status==="pending"&&t.direction==="outflow")?"Available after holds & pockets":"Recorded balance"}</span>
             <div className="af-account-breakdown">
               <div className="af-breakdown-row">
                 <span>Recorded balance:</span>
-                <strong>{formatPaise(account.currentBalancePaise,{currency:account.currency})}</strong>
+                <strong>{balanceText(account.currentBalancePaise,account.currency)}</strong>
               </div>
               {isAllocated && (
                 <div className="af-breakdown-row">
                   <span>Set aside in pockets:</span>
-                  <strong>{formatPaise(summary.allocatedPaise,{currency:account.currency})}</strong>
+                  <strong>{balanceText(summary.allocatedPaise,account.currency)}</strong>
                 </div>
               )}
               {isShortfall && (
                 <div className="af-shortfall-alert">
                   <AlertTriangle size={13} />
-                  <span>Shortfall: {formatPaise(summary.shortfallPaise,{currency:account.currency})} (Allocations exceed balance)</span>
+                  <span>Shortfall: {balanceText(summary.shortfallPaise,account.currency)} (Allocations exceed balance)</span>
                 </div>
               )}
             </div>
-            <span className="glass-card-bottom"><span>ATLAS / RECORDED</span><CreditCard size={20}/></span>
+            <span className="glass-card-bottom"><CreditCard size={20}/></span>
           </button>
           {all && account.status !== "archived" && <button className="af-text-button" onClick={async () => { if (confirm(`Archive ${account.name}? Existing transactions will be kept.`)) { await accountService.archiveAccount(account.id); await refreshAll(); } }}>Archive account</button>}
         </article>
@@ -510,52 +526,55 @@ export default function FinanceDashboardPage() {
     })}
     {!all && <button className="af-add-account" onClick={newAccount} title="Add a new bank, cash, or credit account"><Plus size={22} /><span>Add account</span></button>}
   </div>;
-  const activityView = (items: Transaction[]) => <div className="af-activity-list">{items.length ? items.map(transaction => {
+  const activityView = (items: Transaction[],groupByDate=false) => <div className="af-activity-list">{items.length ? items.map((transaction,index) => {
     const category = categories.find(c => c.id === transaction.categoryId);
     const account = accounts.find(a => a.id === transaction.accountId);
-    return <button key={transaction.id} className="af-activity-row" onClick={() => setSelectedTxnForDetail(transaction)}>
+    const previous=items[index-1];
+    const newDay=groupByDate&&(!previous||localFinanceDateKey(previous.occurredAt)!==localFinanceDateKey(transaction.occurredAt));
+    return <React.Fragment key={transaction.id}>{newDay&&<h4 className="finance-activity-day">{new Date(transaction.occurredAt).toLocaleDateString("en-IN",{weekday:"long",day:"numeric",month:"short",year:"numeric"})}</h4>}<button className="af-activity-row" onClick={() => setSelectedTxnForDetail(transaction)}>
       <MerchantImage merchant={transaction.merchant || transaction.description} category={category?.name} direction={transaction.direction}/>
       <span className="af-entry-description"><strong>{transaction.description}</strong><small>{transaction.tripAssignment?.tripId && transaction.tripAssignment.mode!=="excluded" ? `Travel & Leisure · ${transaction.tripAssignment.tripTitle}` : category?.name || "Uncategorized"}{transaction.paymentKind==="refund"?" · Refund":""} <span>· {account?.name || "Account"}</span></small></span>
       <span className={`af-entry-value ${transaction.direction === "inflow" ? "is-income" : ""} ${transaction.status === "reversed" ? "is-reversed" : ""}`}><strong>{transaction.direction === "inflow" ? "+" : "−"}{formatPaise(transaction.amountPaise,{currency:transaction.currency})}</strong><small>{new Date(transaction.occurredAt).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}{transaction.status !== "posted" ? ` · ${transaction.status}` : ""}</small></span>
-    </button>;
+    </button></React.Fragment>;
   }) : <div className="af-empty"><ArrowRightLeft size={28} /><h3>A fresh start.</h3><p>Your approved transactions will appear here.</p>{accounts.length > 0 && <button className="af-primary" onClick={newEntry}>Record a transaction</button>}</div>}</div>;
 
   return (
     <div className="atlas-finance af-shell" data-finance-theme={theme} aria-busy={isLoading}>
       <div className="af-workspace">
-        <header className="glass-masthead">
+        <header className={`glass-masthead ${process.env.NEXT_PUBLIC_FINANCE_ONLY === "true" ? "glass-masthead-standalone" : ""}`}>
           {process.env.NEXT_PUBLIC_FINANCE_ONLY !== "true" && <Link href="/secret" className="glass-back" aria-label="Return to Atlas"><ArrowLeft size={20}/></Link>}
-          <div><h1>Atlas Finance</h1></div>
-          <FinanceThemePicker value={theme} onChange={setTheme}/>
-          <button className="glass-bell" aria-label={`${pendingFinanceCount} transactions awaiting approval`} onClick={()=>setIsKotakModalOpen(true)}><BellRing size={18}/>{pendingFinanceCount>0 && <b>{pendingFinanceCount}</b>}</button>
+          <div className="finance-brand"><h1>Atlas Finance</h1></div>
+          <FinanceThemePicker value={theme} onChange={setTheme} haptics={haptics} onHapticsChange={setHapticTaps}/>
+          <button className="glass-bell" aria-label={`${pendingFinanceCount} transactions awaiting approval`} onClick={()=>openKotak()}><BellRing size={18}/>{pendingFinanceCount>0 && <b>{pendingFinanceCount}</b>}</button>
         </header>
         <div className="glass-demo-note"><span>Personal finance</span><Link href={process.env.NEXT_PUBLIC_FINANCE_ONLY === "true" ? "/secret/finance/cloud" : "/secret/control-room?tab=cloud"}>Cloud storage<ArrowUpRight size={13}/></Link></div>
         {accounts.some(a=>a.currency!=="INR")&&<p className="af-load-notice">Summary totals are INR only. Other currencies stay separate in your wallet and activity; no exchange rate is applied.</p>}
-        <nav role="tablist" aria-label="Finance sections" className="af-navigation">{tabs.map(tab=><button key={tab.id} role="tab" aria-selected={activeTab===tab.id} onClick={()=>{setActiveTab(tab.id);window.scrollTo({top:0});}}><tab.icon size={19}/><span>{tab.label}</span></button>)}</nav>
+        <nav role="tablist" aria-label="Finance sections" className="af-navigation">{tabs.map(tab=><button key={tab.id} role="tab" aria-selected={activeTab===tab.id} onClick={()=>{if(activeTab!==tab.id)tapFeedback();setActiveTab(tab.id);window.scrollTo({top:0});}}><tab.icon size={19}/><span>{tab.label}</span></button>)}</nav>
         {loadError&&<div className="af-load-notice" role="alert">{loadError}<button onClick={()=>void refreshAll()}>Try again</button></div>}
-        {!hasLoaded&&!loadError&&<p className="af-load-notice" role="status">Opening your saved finances…</p>}
+        {!hasLoaded&&!loadError&&<div className="af-load-notice finance-loading-inline" role="status"><span className="finance-loading-pulse"/><span>Opening your saved finances…</span></div>}
         <main className={`af-canvas glass-view-${activeTab.toLowerCase()}`} key={activeTab}>
           {activeTab === "OVERVIEW" && <>
             <section className="glass-balance" aria-label="Account balances">
-              <span>INR net worth · Assets minus debt</span><div className="glass-balance-number">{hasLoaded?<AnimatedMoney value={netWorthPaise}/>:<span>—</span>}</div>
-              <p><span>Assets <b>{formatPaise(totalAssetsPaise)}</b></span><i/><span>{totalLiabilitiesPaise<0?"Card credit":"Liabilities"} <b>{formatPaise(Math.abs(totalLiabilitiesPaise))}</b></span></p>
+              <div className="finance-balance-label"><span>INR net worth · Assets minus debt</span><button className="finance-balance-hide" aria-label={hideBalances?"Show account balances":"Hide account balances"} aria-pressed={hideBalances} onClick={toggleBalances}>{hideBalances?<EyeOff size={18}/>:<Eye size={18}/>}</button></div><div className="glass-balance-number">{hideBalances?<span aria-label="Balance hidden">••••</span>:hasLoaded?<AnimatedMoney value={netWorthPaise}/>:<span>—</span>}</div>
+              <p><span>Assets <b>{balanceText(totalAssetsPaise)}</b></span><i/><span>{totalLiabilitiesPaise<0?"Card credit":"Liabilities"} <b>{balanceText(Math.abs(totalLiabilitiesPaise))}</b></span></p>
               <div className="glass-actions"><button disabled={accounts.filter(a=>a.status==="active").length<2} onClick={()=>setIsTransferModalOpen(true)}><ArrowUpRight size={16}/>Transfer</button><button className="glass-add" aria-label="Add transaction" onClick={accounts.length ? newEntry : newAccount}><Plus size={20}/><span>Expense</span></button><button disabled={!accounts.some(a=>a.status==="active")} onClick={()=>{setEntryDirection("inflow");setEditingTransaction(null);setIsTransactionModalOpen(true);}}><ArrowDownRight size={16}/>Income</button><button onClick={()=>setIsImportModalOpen(true)}><ArrowDownRight size={16}/>Import</button></div>
             </section>
-            <section className="af-spendable" aria-label="Available money"><div><span>Available to spend</span><strong>{hasLoaded?formatPaise(spendablePaise):"—"}</strong><small>Posted bank, cash and savings balances minus pending payments and saved pocket allocations. Before upcoming bills.</small></div>{pendingIncomingPaise>0&&<p>{formatPaise(pendingIncomingPaise)} pending incoming · not included yet</p>}</section>
+            <section className="af-spendable" aria-label="Available money"><div><span>Available to spend</span><strong>{hasLoaded?balanceText(spendablePaise):"—"}</strong><small>Posted bank, cash and savings balances minus pending payments and saved pocket allocations. Before upcoming bills.</small></div>{pendingIncomingPaise>0&&<p>{balanceText(pendingIncomingPaise)} pending incoming · not included yet</p>}</section>
             <div className="glass-dashboard-grid">
               <div className="glass-main-column">
+                {process.env.NEXT_PUBLIC_FINANCE_ONLY==="true"&&trackingSetupNeeded&&!dismissedCapture&&<section className="finance-capture-card"><span className="finance-capture-icon"><MessageSquare size={22}/></span><div><h3>Connect your Kotak SMS</h3><p>Detect transaction alerts locally. OTPs, personal texts and other banks are excluded.</p><div className="finance-capture-actions"><button className="af-primary" onClick={()=>openKotak("AUTOMATIC")}>Set up capture</button><button className="af-text-button" onClick={dismissCapture}>Not now</button></div></div></section>}
                 <div className="glass-flow"><button onClick={()=>{setTxnSearchQuery("");setTxnAccountFilter("ALL");setTxnCategoryFilter("ALL");setCategoryDrilldown({start:startDate,end:endDate,label:periodLabel});setTxnStatusFilter("posted");setTxnDirectionFilter("inflow");setActiveTab("TRANSACTIONS");}}><span><ArrowDownRight size={15}/> Income <ArrowUpRight size={15}/></span><strong><AnimatedMoney value={periodIncomePaise}/></strong><small>Excludes refunds and repayments</small></button><button onClick={()=>{setTxnSearchQuery("");setTxnAccountFilter("ALL");setTxnCategoryFilter("ALL");setCategoryDrilldown({start:startDate,end:endDate,label:periodLabel});setTxnStatusFilter("posted");setTxnDirectionFilter("outflow");setActiveTab("TRANSACTIONS");}}><span><ArrowUpRight size={15}/> Expenses <ArrowUpRight size={15}/></span><strong><AnimatedMoney value={periodExpensePaise}/></strong><small>Net of refunds and repayments</small></button></div>
                 <p className="af-net-change">Net change {formatPaise(periodNetCashFlowPaise)} · {periodLabel}</p>
-                <button className="glass-insight" aria-label="Your approval inbox" onClick={()=>setIsKotakModalOpen(true)}><span><Sparkles size={15}/> Message insights <ArrowRightLeft size={15}/></span><strong>{pendingFinanceCount ? `${pendingFinanceCount} payments ready to review` : "Your inbox is up to date"}</strong><small>Confirm the categories. Stay in control.</small></button>
+                <button className="glass-insight" aria-label="Your approval inbox" onClick={()=>openKotak()}><span><Sparkles size={15}/> Message insights <ArrowRightLeft size={15}/></span><strong>{pendingFinanceCount ? `${pendingFinanceCount} payments ready to review` : "Your inbox is up to date"}</strong><small>Confirm the categories. Stay in control.</small></button>
                 <section className="glass-wallet-preview"><div className="af-section-heading"><h3>Your wallet</h3><button className="af-text-button" onClick={()=>setActiveTab("ACCOUNTS")}>Open wallet <ChevronRight size={15}/></button></div>{accountView()}</section>
                 <section className="glass-recent"><div className="af-section-heading"><h3>Recent transactions</h3><button className="af-text-button" onClick={()=>setActiveTab("TRANSACTIONS")}>See all</button></div>{activityView(transactions.slice(0,5))}</section>
               </div>
-              <div className="glass-insights-column"><div className="glass-period"><span>Insights</span></div><CashFlowChart period={periodPreset} onPeriodChange={value=>setPeriodPreset(value as PeriodPreset)} startDate={periodPreset === "ALL_TIME" && timelinePoints.length ? timelinePoints[0].dateKey : startDate} endDate={endDate} periodLabel={periodLabel} timeline={timelinePoints} totalIncomePaise={periodIncomePaise} totalExpensesPaise={periodExpensePaise}/><CategorySpendingChart transactions={categoryHistory} categories={categories} onViewCategory={(id,start,end,label)=>{setTxnCategoryFilter(id);setTxnAccountFilter("ALL");setTxnStatusFilter("posted");setTxnSearchQuery("");setCategoryDrilldown({start,end,label});setActiveTab("TRANSACTIONS");window.scrollTo({top:0});}}/></div>
+              <div className="glass-insights-column"><div className="glass-period"><span>Insights</span></div><CashFlowChart period={periodPreset} onPeriodChange={value=>setPeriodPreset(value as PeriodPreset)} startDate={periodPreset === "ALL_TIME" && timelinePoints.length ? timelinePoints[0].dateKey : startDate} endDate={endDate} periodLabel={periodLabel} timeline={timelinePoints} totalIncomePaise={periodIncomePaise} totalExpensesPaise={periodExpensePaise}/><CategorySpendingChart transactions={categoryHistory} categories={categories} onViewCategory={(id,start,end,label)=>{setTxnCategoryFilter(id);setTxnAccountFilter("ALL");setTxnStatusFilter("posted");setTxnDirectionFilter("ALL");setTxnSearchQuery("");setCategoryDrilldown({start,end,label});setActiveTab("TRANSACTIONS");window.scrollTo({top:0});}}/></div>
             </div>
           </>}
           {activeTab !== "OVERVIEW" && <header className="glass-section-title"><p>YOUR FINANCIAL SPACE</p><h2>{activeTab==="ACCOUNTS" ? "Wallet" : activeTab==="TRANSACTIONS" ? "Transactions" : activeTab==="BUDGETS" ? "Spending plan" : "Savings Pockets"}</h2><span>{activeTab === "TRANSACTIONS" && categoryDrilldown ? categoryDrilldown.label : periodLabel}</span></header>}
-          {activeTab === "TRANSACTIONS" && <section className="af-section af-paper">{categoryDrilldown && <div className="category-drilldown"><span>{categoryDrilldown.label}</span><button onClick={()=>{setCategoryDrilldown(null);setTxnCategoryFilter("ALL");setTxnStatusFilter("ALL");setTxnDirectionFilter("ALL");}}>Clear period</button></div>}<div className="af-filters"><label className="af-search"><Search size={18} /><input aria-label="Search transactions" placeholder="Find a transaction…" value={txnSearchQuery} onChange={e => setTxnSearchQuery(e.target.value)} /></label><FinanceSelect aria-label="Filter account" value={txnAccountFilter} onChange={e => setTxnAccountFilter(e.target.value)}><option value="ALL">All Accounts</option>{accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</FinanceSelect><FinanceSelect aria-label="Filter category" value={txnCategoryFilter} onChange={e => {setTxnCategoryFilter(e.target.value);setCategoryDrilldown(null);}}><option value="ALL">All categories</option><option value="__uncategorized">Uncategorized</option>{categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</FinanceSelect><FinanceSelect aria-label="Filter status" value={txnStatusFilter} onChange={e => setTxnStatusFilter(e.target.value)}><option value="ALL">Any status</option><option value="posted">Posted</option><option value="pending">Pending</option><option value="reversed">Reversed</option></FinanceSelect></div><div className="af-list-heading"><span>{filteredTransactions.length} transactions</span><button className="af-text-button" onClick={()=>{setActivityWindow({signature:"",limit:60});setTxnSearchQuery("");setTxnAccountFilter("ALL");setTxnCategoryFilter("ALL");setTxnStatusFilter("ALL");setTxnDirectionFilter("ALL");setCategoryDrilldown(null);}}>Clear filters</button><FinanceSelect aria-label="Sort transactions" value={txnSortOrder} onChange={e => setTxnSortOrder(e.target.value as typeof txnSortOrder)}><option value="date_desc">Newest first</option><option value="date_asc">Oldest first</option><option value="amount_desc">Highest amount</option><option value="amount_asc">Lowest amount</option></FinanceSelect></div>{activityView(filteredTransactions.slice(0,activityLimit))}{filteredTransactions.length>activityLimit&&<button className="af-primary" onClick={()=>setActivityWindow({signature:activitySignature,limit:activityLimit+60})}>Show next 60 transactions</button>}</section>}
-          {activeTab === "BUDGETS" && <section className="af-section"><div className="af-section-heading"><h3>Your spending plan</h3><button className="af-primary" onClick={() => { setEditingBudgetId(undefined); setIsBudgetModalOpen(true); }}><Plus size={17} />Create budget</button></div>{budgets.length ? <div className="af-plan-grid">{budgets.map(b => <article className="af-plan" key={b.categoryId}><div className="af-section-heading"><span className="af-plan-icon"><Tag size={21} /></span><button className="af-icon-button" aria-label={`Edit ${b.categoryName} budget`} onClick={() => { setEditingBudgetId(b.categoryId); setIsBudgetModalOpen(true); }}><Edit3 size={17} /></button></div><h3>{b.categoryName}</h3><strong>{formatPaise(b.spentPaise)} <small>of {formatPaise(b.allocatedPaise)}</small></strong><div className={`af-progress ${b.isOverBudget ? "is-over" : ""}`} role="progressbar" aria-label={b.categoryName} aria-valuenow={Math.min(100,b.percentageUsed)} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${Math.min(100,Math.max(0,b.percentageUsed))}%` }} /></div><p>{b.isOverBudget ? `${formatPaise(Math.abs(b.remainingPaise))} over your plan` : `${formatPaise(b.remainingPaise)} left to spend`}</p></article>)}</div> : <div className="af-empty af-empty-large"><Tag size={36} /><h3>Spend with a plan.</h3><p>Create category limits to see what’s available before you spend.</p><button className="af-primary" onClick={() => setIsBudgetModalOpen(true)}>Create your first budget</button></div>}</section>}
+          {activeTab === "TRANSACTIONS" && <section className="af-section af-paper">{categoryDrilldown && <div className="category-drilldown"><span>{categoryDrilldown.label}</span><button onClick={()=>{setCategoryDrilldown(null);setTxnCategoryFilter("ALL");setTxnStatusFilter("ALL");setTxnDirectionFilter("ALL");}}>Clear period</button></div>}<div className="af-filters"><label className="af-search"><Search size={18} /><input aria-label="Search transactions" placeholder="Find a transaction…" value={txnSearchQuery} onChange={e => setTxnSearchQuery(e.target.value)} /></label><FinanceSelect aria-label="Filter account" value={txnAccountFilter} onChange={e => setTxnAccountFilter(e.target.value)}><option value="ALL">All Accounts</option>{accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</FinanceSelect><FinanceSelect aria-label="Filter category" value={txnCategoryFilter} onChange={e => {setTxnCategoryFilter(e.target.value);setCategoryDrilldown(null);}}><option value="ALL">All categories</option><option value="__uncategorized">Uncategorized</option>{categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</FinanceSelect><FinanceSelect aria-label="Filter status" value={txnStatusFilter} onChange={e => setTxnStatusFilter(e.target.value)}><option value="ALL">Any status</option><option value="posted">Posted</option><option value="pending">Pending</option><option value="reversed">Reversed</option></FinanceSelect></div><div className="af-list-heading"><span>{filteredTransactions.length} transactions</span><button className="af-text-button" onClick={()=>{setActivityWindow({signature:"",limit:60});setTxnSearchQuery("");setTxnAccountFilter("ALL");setTxnCategoryFilter("ALL");setTxnStatusFilter("ALL");setTxnDirectionFilter("ALL");setCategoryDrilldown(null);}}>Clear filters</button><FinanceSelect aria-label="Sort transactions" value={txnSortOrder} onChange={e => setTxnSortOrder(e.target.value as typeof txnSortOrder)}><option value="date_desc">Newest first</option><option value="date_asc">Oldest first</option><option value="amount_desc">Highest amount</option><option value="amount_asc">Lowest amount</option></FinanceSelect></div>{activityView(filteredTransactions.slice(0,activityLimit),txnSortOrder.startsWith("date_"))}{filteredTransactions.length>activityLimit&&<button className="af-primary" onClick={()=>setActivityWindow({signature:activitySignature,limit:activityLimit+60})}>Show next 60 transactions</button>}</section>}
+          {activeTab === "BUDGETS" && <section className="af-section"><div className="af-section-heading"><h3>Your spending plan</h3><button className="af-primary" onClick={() => { setEditingBudgetId(undefined); setIsBudgetModalOpen(true); }}><Plus size={17} />Create budget</button></div>{budgets.length ? <div className="af-plan-grid">{budgets.map(b => <article className="af-plan" key={b.categoryId}><div className="af-section-heading"><span className={`finance-budget-ring ${b.isOverBudget?"is-over":""}`} style={{"--progress":`${Math.max(0,Math.min(100,b.percentageUsed))}%`} as React.CSSProperties}><span>{Math.max(0,Math.round(b.percentageUsed))}%</span></span><button className="af-icon-button" aria-label={`Edit ${b.categoryName} budget`} onClick={() => { setEditingBudgetId(b.categoryId); setIsBudgetModalOpen(true); }}><Edit3 size={17} /></button></div><h3>{b.categoryName}</h3><strong>{formatPaise(b.spentPaise)} <small>of {formatPaise(b.allocatedPaise)}</small></strong><div className={`af-progress ${b.isOverBudget ? "is-over" : ""}`} role="progressbar" aria-label={b.categoryName} aria-valuenow={Math.max(0,Math.min(100,b.percentageUsed))} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${Math.min(100,Math.max(0,b.percentageUsed))}%` }} /></div><p>{b.isOverBudget ? `${formatPaise(Math.abs(b.remainingPaise))} over your plan` : `${formatPaise(b.remainingPaise)} left to spend`}</p></article>)}</div> : <div className="af-empty af-empty-large"><Tag size={36} /><h3>Spend with a plan.</h3><p>Create category limits to see what’s available before you spend.</p><button className="af-primary" onClick={() => setIsBudgetModalOpen(true)}>Create your first budget</button></div>}</section>}
           {activeTab === "GOALS" && (
             <section className="af-section">
               <div className="af-section-heading">
@@ -619,14 +638,14 @@ export default function FinanceDashboardPage() {
                             </span>
                             <span className="af-tag">{linkedAccount?.name || "Account linked"}</span>
                           </div>
-                          <span className="glass-goal-label">SAVINGS POCKET</span>
+
                           <h3>{pocket.name}</h3>
                           <strong>{formatPaise(pocket.allocatedPaise || 0)}</strong>
                           {pocket.targetAmountPaise ? (
                             <>
                               <p>of {formatPaise(pocket.targetAmountPaise)} ({pocket.percentComplete}% target)</p>
-                              <div className="af-progress" role="progressbar" aria-label={pocket.name} aria-valuenow={pocket.percentComplete} aria-valuemin={0} aria-valuemax={100}>
-                                <i style={{ width: `${Math.min(100, pocket.percentComplete)}%`, background: pocket.color || undefined }} />
+                              <div className="af-progress" role="progressbar" aria-label={pocket.name} aria-valuenow={Math.min(100,Math.max(0,pocket.percentComplete))} aria-valuemin={0} aria-valuemax={100}>
+                                <i style={{ width: `${Math.max(0,Math.min(100, pocket.percentComplete))}%`, background: pocket.color || undefined }} />
                               </div>
                             </>
                           ) : (
@@ -774,7 +793,7 @@ export default function FinanceDashboardPage() {
               )}
             </section>
           )}
-          {activeTab === "ACCOUNTS" && <section className="af-section"><div className="af-section-heading"><h3>One place for every balance</h3><button className="af-primary" onClick={newAccount}><Plus size={17} />Add account</button></div>{accounts.length ? accountView(true) : <div className="af-empty af-empty-large"><Wallet size={36} /><h3>Let’s bring your money together.</h3><p>Add an account to start tracking balances and payments.</p><button className="af-primary" onClick={newAccount}>Add account</button></div>}</section>}
+          {activeTab === "ACCOUNTS" && <section className="af-section"><div className="af-section-heading"><h3>One place for every balance</h3><button className="finance-balance-hide" aria-label={hideBalances?"Show account balances":"Hide account balances"} aria-pressed={hideBalances} onClick={toggleBalances}>{hideBalances?<EyeOff size={18}/>:<Eye size={18}/>}</button><button className="af-primary" onClick={newAccount}><Plus size={17} />Add account</button></div>{accounts.length ? accountView(true) : <div className="af-empty af-empty-large"><Wallet size={36} /><h3>Let’s bring your money together.</h3><p>Add an account to start tracking balances and payments.</p><button className="af-primary" onClick={newAccount}>Add account</button></div>}</section>}
           {activeTab === "OVERVIEW" && <section className="af-section"><div className="af-section-heading"><div><h3>Monthly review</h3><p>Spending changes, regular bills and payments worth checking.</p></div><Link className="af-primary" href="/secret/finance/review">Review my month <ChevronRight size={17}/></Link></div></section>}
           {activeTab === "OVERVIEW" && <section className="af-section"><div className="af-section-heading"><div><h3>Shared expenses</h3><p>Split a bill, keep clear balances and record repayments.</p></div><Link className="af-primary" href="/secret/finance/shared">Open groups <ChevronRight size={17}/></Link></div></section>}
           <TripFinancePanel uow={uow} transactionService={transactionService} accounts={accounts} categories={categories} onChange={refreshAll} showCards={activeTab==="OVERVIEW"}/>
@@ -916,12 +935,13 @@ export default function FinanceDashboardPage() {
       />)}
 
       {isKotakModalOpen && (<KotakTrackingModal
+        initialTab={initialKotakTab}
         isOpen={isKotakModalOpen}
-        onClose={() => setIsKotakModalOpen(false)}
+        onClose={() => {setInitialKotakTab("REVIEW");setIsKotakModalOpen(false);}}
         trackingService={notificationTrackingService}
         accounts={accounts}
         categories={categories}
-        onTransactionsUpdated={() => { void notificationTrackingService.getStatus().then(status => setKotakTrackingActive(status.enabled && status.permissionGranted)).catch(() => {}); }}
+        onTransactionsUpdated={() => { void notificationTrackingService.getStatus().then(status => {setKotakTrackingActive(status.enabled && (status.smsGranted||status.permissionGranted));setTrackingSetupNeeded(status.isNativeAndroid&&!(status.enabled&&(status.smsAvailable?status.smsGranted:status.permissionGranted)));}).catch(() => {}); }}
         onOpenStatementImport={() => setIsImportModalOpen(true)}
       />)}
     </div>
