@@ -278,3 +278,12 @@ model FinanceDeviceSession {
   expiresAt DateTime
   @@index([expiresAt])
 }
+
+// Owner-scoped, authenticated ciphertext only. No credential plaintext.
+model AccountCredential {
+  ownerId    String
+  provider   String
+  ciphertext String
+  updatedAt  DateTime @default(now()) @updatedAt
+  @@id([ownerId, provider])
+}
