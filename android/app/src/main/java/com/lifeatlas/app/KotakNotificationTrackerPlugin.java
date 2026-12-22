@@ -77,13 +77,15 @@ public class KotakNotificationTrackerPlugin extends Plugin {
             long since = System.currentTimeMillis() - days * 86400000L;
             String[] columns = { Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE_SENT, Telephony.Sms.DATE };
             try (Cursor cursor = getContext().getContentResolver().query(Telephony.Sms.Inbox.CONTENT_URI, columns,
-                    Telephony.Sms.DATE + " >= ? AND (UPPER(address) LIKE ? OR UPPER(address) LIKE ? OR UPPER(address) LIKE ? OR UPPER(address) LIKE ? OR UPPER(address) LIKE ?)", new String[]{Long.toString(since), "%KOTAKB%", "%HDFCBK%", "%SBIINB%", "%ICICIB%", "%AXISBK%"}, Telephony.Sms.DATE + " ASC")) {
+                    Telephony.Sms.DATE + " >= ? AND (UPPER(TRIM(address)) GLOB ? OR UPPER(TRIM(address)) GLOB ? OR UPPER(TRIM(address)) GLOB ? OR UPPER(TRIM(address)) GLOB ?)", new String[]{Long.toString(since), "KOTAKB", "KOTAKB-[STGP]", "[A-Z][A-Z]-KOTAKB", "[A-Z][A-Z]-KOTAKB-[STGP]"}, Telephony.Sms.DATE + " ASC")) {
                 if (cursor == null) { call.reject("SMS history is unavailable."); return; }
                 while (cursor.moveToNext()) {
                     if (!smsGranted() || !BankNotificationStore.enabled(getContext())) break;
                     if (BankNotificationStore.pending(getContext()).length() >= 1000) { full = true; break; }
+                    String sender = cursor.getString(0);
+                    if (!FinanceSmsReceiver.isSupportedSender(sender)) continue;
                     long timestamp = cursor.getLong(2); if (timestamp <= 0) timestamp = cursor.getLong(3);
-                    if (FinanceSmsReceiver.capture(getContext(), cursor.getString(0), cursor.getString(1), timestamp, false)) imported++;
+                    if (FinanceSmsReceiver.capture(getContext(), sender, cursor.getString(1), timestamp, false)) imported++;
                 }
                 signalNotification();
                 call.resolve(new JSObject().put("imported", imported).put("queueFull", full));

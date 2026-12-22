@@ -8,11 +8,15 @@ test("direct SMS does not treat OTP or decline as expense",()=>{for(const messag
 test("cashback sent to your account is an inflow",()=>{const result=KotakNotificationParser.parse(sms("Cashback Rs.50 sent to your Kotak Bank AC X3333. Ref 222222222222."));assert.equal(result.transaction?.direction,"inflow");assert.equal(result.transaction?.amountPaise,5000);});
 
 import {parseBankAlert,bankFromSmsSender} from "@/lib/finance/infrastructure/bankSmsParser";
-test("bank identity comes from supported SMS sender, non-Kotak is always reviewed",()=>{
- assert.equal(bankFromSmsSender("AD-HDFCBK-S"),"hdfc");
- assert.equal(bankFromSmsSender("+919999999999"),undefined);
- const alert={...sms("INR 250.00 debited from HDFC Bank A/c XX1234 to Example Shop on 14-10-25. UPI Ref 222222222222."),sender:"AD-HDFCBK-S",title:"AD-HDFCBK-S"};
- const parsed=parseBankAlert(alert);
- assert.equal(parsed.success,true);assert.equal(parsed.transaction?.bank,"hdfc");assert.equal(parsed.transaction?.normalizedFingerprint,"ref:hdfc:1234:222222222222");assert.equal(parsed.transaction?.isAmbiguous,true);
- assert.equal(parseBankAlert({...alert,sender:"+919999999999"}).success,false);
+test("only Kotak sender IDs are accepted for direct SMS and notification previews",()=>{
+ for (const sender of ["JD-KOTAKB-S","VK-KOTAKB","KOTAKB"]) {
+   assert.equal(bankFromSmsSender(sender),"kotak");
+   assert.equal(parseBankAlert({...sms("Rs.250 debited from Ac X3333 to Example Shop. UPI Ref 222222222222."),sender}).success,true);
+ }
+ for (const sender of ["AD-HDFCBK-S","VM-SBIINB","ICICIB","AXISBK","+919999999999","Friend","KOTAKBANK-FAKE"]) {
+   assert.equal(bankFromSmsSender(sender),undefined);
+   const alert={...sms("INR 250 debited from Kotak Bank Ac X3333 to Example Shop. UPI Ref 222222222222."),sender,title:sender};
+   assert.equal(parseBankAlert(alert).success,false);
+   assert.equal(parseBankAlert({...alert,packageName:"com.google.android.apps.messaging"}).success,false);
+ }
 });

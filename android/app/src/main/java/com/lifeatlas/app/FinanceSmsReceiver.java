@@ -18,17 +18,13 @@ public final class FinanceSmsReceiver extends BroadcastReceiver {
     public static final String SOURCE = "atlas.finance.sms";
 
     static boolean isSupportedSender(String sender) {
-        return sender != null && sender.trim().matches("(?i)(?:[A-Z]{2}-)?(?:KOTAKB|HDFCBK|SBIINB|ICICIB|AXISBK)(?:-[STGP])?");
+        return isKotakSender(sender);
     }
     static boolean isKotakSender(String sender) {
         return sender != null && sender.trim().matches("(?i)(?:[A-Z]{2}-)?KOTAKB(?:-[STGP])?");
     }
     private static boolean acceptsFinancialBody(String sender, String body) {
-        if (body == null || body.length() > 20000) return false;
-        if (isKotakSender(sender)) return BankAlertFilter.accepts(BankAlertFilter.GOOGLE_MESSAGES, sender, body);
-        return !java.util.regex.Pattern.compile("(?i)\\b(otp|one[ -]time password|verification code|secret code|do not share|declined|failed|pre-approved|promotion)\\b").matcher(body).find()
-            && java.util.regex.Pattern.compile("(?i)\\b(debited|credited|sent|received|paid|spent|withdrawn|refund)\\b").matcher(body).find()
-            && java.util.regex.Pattern.compile("(?i)(?:Rs\\.?|INR|₹)\\s*[0-9]").matcher(body).find();
+        return isKotakSender(sender) && BankAlertFilter.accepts(BankAlertFilter.GOOGLE_MESSAGES, sender, body);
     }
     static boolean capture(Context context, String sender, String body, long timestamp, boolean notify) throws Exception {
         if (!BankNotificationStore.enabled(context) || timestamp <= 0 || !isSupportedSender(sender)
