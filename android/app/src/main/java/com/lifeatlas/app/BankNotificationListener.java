@@ -17,7 +17,7 @@ import java.util.TimeZone;
 
 public class BankNotificationListener extends NotificationListenerService {
     @Override public void onNotificationPosted(StatusBarNotification sbn) {
-        if (sbn == null || !BankNotificationStore.enabled(this)
+        if (sbn == null || FinanceSmsInbox.allowed(this) || !BankNotificationStore.enabled(this)
             || !BankAlertFilter.GOOGLE_MESSAGES.equals(sbn.getPackageName())) return;
         Notification notification = sbn.getNotification();
         if (notification == null || (notification.flags & Notification.FLAG_GROUP_SUMMARY) != 0) return;
@@ -48,6 +48,8 @@ public class BankNotificationListener extends NotificationListenerService {
     }
     private void capture(StatusBarNotification sbn, String sender, String text, long timestamp) throws Exception {
         if (!BankAlertFilter.accepts(sbn.getPackageName(), sender, text)) return;
+        long start = BankNotificationStore.captureStart(this);
+        if (BankNotificationStore.isFinance(this) && (start <= 0 || timestamp < start)) return;
         // Content identity avoids re-enqueuing unchanged Google Messages notification updates.
         byte[] hash = MessageDigest.getInstance("SHA-256").digest((sender + "\n" + text + "\n" + timestamp).getBytes(StandardCharsets.UTF_8));
         StringBuilder id = new StringBuilder("gmsg_");
@@ -57,6 +59,7 @@ public class BankNotificationListener extends NotificationListenerService {
         JSONObject event = new JSONObject().put("id", id.toString()).put("packageName", sbn.getPackageName())
             .put("sender", sender).put("title", sender).put("text", text).put("postTime", timestamp)
             .put("postTimeIso", iso.format(new Date(timestamp))).put("notificationKey", sbn.getKey());
+        if (BankNotificationStore.isFinance(this)) event.put("captureStart", start);
         if (BankNotificationStore.enqueue(this, event)) {
             FinanceReviewNotifications.show(this, event);
             KotakNotificationTrackerPlugin.signalNotification();

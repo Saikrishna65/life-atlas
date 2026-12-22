@@ -68,6 +68,43 @@ describe("Atlas Finance: Kotak Notification Tracking Service", () => {
     await deleteFinanceDB();
   });
 
+  test("distinct direct SMS payments of the same amount stay separate; replay survives restart", async () => {
+    const common = {packageName:"atlas.finance.sms",sender:"VK-KOTAKB",title:"VK-KOTAKB",
+      text:"Rs.100 debited from Kotak Bank AC X1234 to SWIGGY.",postTime:Date.now(),postTimeIso:new Date().toISOString()};
+    const a={...common,id:"direct_a"}, b={...common,id:"direct_b"};
+    await trackingService.processRawEvents([a,b]);
+    assert.equal(trackingService.getReviewQueue().length,2);
+    for(const item of trackingService.getReviewQueue())await trackingService.resolveReviewItem(item.id,kotakAccountId,"cat_food_dining");
+    const restarted=new NotificationTrackingService(uow,transactionService,categorizationService);
+    const replay=await restarted.processRawEvents([a,b]);
+    assert.equal(replay.duplicates,2);
+    assert.equal(restarted.getReviewQueue().length,0);
+    assert.equal((await uow.transactions.query({accountId:kotakAccountId})).length,2);
+  });
+
+  test("missed inbox check drains before and after batches, coalesces resume and stops on full queue", async () => {
+    const calls:string[]=[];
+    let batches=0;
+    const plugin={
+      getPendingNotifications:async()=>{calls.push("drain");return {notifications:[],count:0};},
+      getTrackingStatus:async()=>({enabled:true,smsGranted:true}),
+      reconcileSmsInbox:async()=>{calls.push("scan");batches++;return {imported:0,more:batches===1,queueFull:batches===2,completed:false};},
+    } as unknown as import("@/lib/finance/application/notificationTrackingService").IKotakNativePlugin;
+    const service=new NotificationTrackingService(uow,transactionService,categorizationService,plugin);
+    await Promise.all([service.reconcileMissedSms(),service.reconcileMissedSms()]);
+    assert.deepEqual(calls,["drain","scan","drain","scan","drain"]);
+  });
+
+  test("a new Kotak format is retained rather than acknowledged and silently lost",async()=>{
+    const raw={id:"unknown-format",packageName:"atlas.finance.sms",sender:"VK-KOTAKB",title:"VK-KOTAKB",text:"Debit Rs.100; credit Rs.50",postTime:Date.now(),postTimeIso:new Date().toISOString()};
+    // The direct native filter accepted a bank alert but the parser is unable to determine direction.
+    const input={...raw,text:"Debit information: Rs.100"};
+    await trackingService.processRawEvents([input]);
+    assert.equal(trackingService.getUnparsedSms().length,1);
+    await trackingService.dismissUnparsedSms(input.id);
+    assert.equal(trackingService.getUnparsedSms().length,0);
+  });
+
   test("triple-source deduplication: Kotak App + SMS + Truecaller produces exactly 1 ledger transaction", async () => {
     const appEvent: RawNotificationEvent = {
       id: "evt_app_01",

@@ -33,6 +33,7 @@ import {
   FinanceAccount,
   FinanceCategory,
   NotificationReviewItem,
+  RawNotificationEvent,
   formatPaise,
   ParseAlertResult,
   NotificationTrackingStatus,
@@ -84,6 +85,7 @@ export default function KotakTrackingModal({
 
   // Legacy or staged review items
   const [reviewItems, setReviewItems] = useState<NotificationReviewItem[]>([]);
+  const [unparsed,setUnparsed]=useState<RawNotificationEvent[]>([]);
   const [reviewAccounts, setReviewAccounts] = useState<Record<string, string>>({});
   const [focusedEvent, setFocusedEvent] = useState<string | null>(null);
   const [busyReviewId, setBusyReviewId] = useState<string | null>(null);
@@ -97,6 +99,7 @@ export default function KotakTrackingModal({
   const loadReviewQueue = useCallback(() => {
     try {
       setReviewItems(trackingService.getReviewQueue());
+      setUnparsed(trackingService.getUnparsedSms());
     } catch (e) {
       console.warn("Failed to load review queue:", e);
     }
@@ -104,7 +107,7 @@ export default function KotakTrackingModal({
 
   useEffect(() => {
     if (isOpen) {
-      trackingService.drainPendingNotifications().then(() => {
+      trackingService.reconcileMissedSms().then(() => {
         loadReviewQueue();
         if (trackingService.getReviewQueue().length) setActiveTab("REVIEW");
       }).catch(() => loadReviewQueue());
@@ -131,7 +134,8 @@ export default function KotakTrackingModal({
     try {
       if (enabled) await trackingService.requestReviewNotifications();
       await trackingService.setTrackingEnabled(enabled);
-      if (enabled && !trackingStatus?.permissionGranted) await trackingService.requestNotificationAccess();
+      if (enabled && trackingStatus?.smsAvailable && !trackingStatus.smsGranted) await trackingService.requestSmsAccess();
+      else if (enabled && !trackingStatus?.permissionGranted) await trackingService.requestNotificationAccess();
       setTrackingStatus(await trackingService.getStatus());
       onTransactionsUpdated();
     } catch {
@@ -370,7 +374,7 @@ export default function KotakTrackingModal({
           <div><h2 id="message-import-title">Bank messages</h2><p>Review. Confirm. Carry on.</p></div>
           <span className="review-private"><ShieldCheck size={17}/><span>On device</span></span>
         </header>
-        <div className="review-toolbar"><nav aria-label="Message tools"><button onClick={()=>setActiveTab("REVIEW")} aria-current={activeTab==="REVIEW" ? "page" : undefined}>Inbox <b>{reviewItems.length}</b></button><button onClick={()=>setActiveTab("AUTOMATIC")} aria-current={activeTab==="AUTOMATIC" ? "page" : undefined}><SlidersHorizontal size={14}/>Capture</button></nav><details className="review-more"><summary>More <ChevronDown size={14}/></summary><div>{([["PASTE","Paste a message"],["IMPORT","Import statement"],["PRIVACY","Privacy & access"]] as const).map(([id,label])=><button key={id} onClick={event=>{setActiveTab(id);event.currentTarget.closest("details")?.removeAttribute("open");}}>{label}<ChevronRight size={14}/></button>)}</div></details></div>
+        <div className="review-toolbar"><nav aria-label="Message tools"><button onClick={()=>setActiveTab("REVIEW")} aria-current={activeTab==="REVIEW" ? "page" : undefined}>Inbox <b>{reviewItems.length+unparsed.length}</b></button><button onClick={()=>setActiveTab("AUTOMATIC")} aria-current={activeTab==="AUTOMATIC" ? "page" : undefined}><SlidersHorizontal size={14}/>Capture</button></nav><details className="review-more"><summary>More <ChevronDown size={14}/></summary><div>{([["PASTE","Paste a message"],["IMPORT","Import statement"],["PRIVACY","Privacy & access"]] as const).map(([id,label])=><button key={id} onClick={event=>{setActiveTab(id);event.currentTarget.closest("details")?.removeAttribute("open");}}>{label}<ChevronRight size={14}/></button>)}</div></details></div>
         {/* Feedback Banner */}
         {feedbackMessage && (
           <div
@@ -407,14 +411,16 @@ export default function KotakTrackingModal({
               ) : (
                 <>
                   <div className="p-5 rounded-xl border border-slate-200 space-y-4">
-                    <div className="flex justify-between items-center gap-3"><h3>Google Messages capture</h3><span className="font-semibold text-emerald-800">{trackingStatus.enabled && (trackingStatus.notificationPermissionGranted ?? trackingStatus.permissionGranted) ? "Active" : trackingStatus.enabled ? "Permission needed" : "Off"}</span></div>
-                    <p className="leading-relaxed text-slate-600">Android grants access to notifications broadly. Atlas filters for Kotak transaction alerts from Google Messages before saving anything. This notification option does not read your SMS history. You can turn capture off at any time.</p>
+                    <div className="flex justify-between items-center gap-3"><h3>Bank message capture</h3><span className="font-semibold text-emerald-800">{trackingStatus.enabled && (trackingStatus.smsGranted || (trackingStatus.notificationPermissionGranted ?? trackingStatus.permissionGranted)) ? "Active" : trackingStatus.enabled ? "Permission needed" : "Off"}</span></div>
+                    <p className="leading-relaxed text-slate-600">Android grants access to notifications broadly. Atlas filters for Kotak transaction alerts from Google Messages before saving anything. Direct SMS access is preferred; notification previews are used only when direct SMS access is unavailable. You can turn capture off at any time.</p>
                     <button disabled={isChangingTracking} onClick={() => changeTracking(!trackingStatus.enabled)} className="w-full rounded-xl bg-emerald-800 text-white px-4 py-3 font-semibold disabled:opacity-50">{isChangingTracking ? "Updating…" : trackingStatus.enabled ? "Turn off capture" : "Enable automatic capture"}</button>
-                    {trackingStatus.enabled && !(trackingStatus.notificationPermissionGranted ?? trackingStatus.permissionGranted) && <button onClick={() => void trackingService.requestNotificationAccess()} disabled={isChangingTracking} className="w-full rounded-xl border border-emerald-200 text-emerald-800 px-4 py-3 font-semibold">Open Android notification access</button>}
+                    {trackingStatus.enabled && !trackingStatus.smsGranted && !(trackingStatus.notificationPermissionGranted ?? trackingStatus.permissionGranted) && <button onClick={() => void trackingService.requestNotificationAccess()} disabled={isChangingTracking} className="w-full rounded-xl border border-emerald-200 text-emerald-800 px-4 py-3 font-semibold">Open Android notification access</button>}
                     <p className="text-slate-500 leading-relaxed">In Android settings, allow “Atlas bank alerts (Google Messages)”. Keep transaction notification previews enabled in Google Messages. On some Android versions, sideloaded apps need “Allow restricted settings” in App info first.</p>
                   </div>
                   {trackingStatus.smsAvailable && <div className="p-5 rounded-xl border border-slate-200 space-y-3">
                     <h3>Direct Kotak SMS & history</h3>
+                    <p>Finance checks for missed Kotak messages when it opens or resumes, even without internet. Automatic capture starts from the first time you enable it. Older messages are excluded unless you explicitly import history.</p>
+                    {!!trackingStatus.lastInboxCheck && <p>Last inbox check: {new Date(trackingStatus.lastInboxCheck).toLocaleString()}</p>}
                     <label className="block"><input type="checkbox" checked={autoPost} onChange={e=>{setAutoPostEnabled(e.target.checked);setAutoPost(e.target.checked);}}/> Automatically record confidently matched purchases</label>
                     <p className="text-slate-600">Only direct SMS purchases with a verified account mask, unique reference and high-confidence merchant rule qualify. Other transactions stay in Review.</p>
                     <p>Read eligible Kotak transaction texts locally, even when notification previews are hidden. Other banks, OTPs and personal SMS are excluded; Android grants SMS permission at device level. Alerts go to Review unless they qualify for your enabled automatic recording rule.</p>
@@ -427,7 +433,7 @@ export default function KotakTrackingModal({
                   <div className="grid grid-cols-3 gap-3 text-center"><div className="rounded-xl bg-slate-50 p-3"><strong className="block text-xl">{trackingStatus.eventsReceivedCount}</strong><span>Captured</span></div><div className="rounded-xl bg-slate-50 p-3"><strong className="block text-xl">{trackingStatus.pendingCount}</strong><span>Pending</span></div><div className="rounded-xl bg-slate-50 p-3"><strong className="block text-xl">{trackingStatus.duplicatesIgnoredCount}</strong><span>Duplicates skipped</span></div></div>
                   {trackingStatus.lastError && <p role="alert" className="text-amber-800">{trackingStatus.lastError}</p>}
                   <p className="text-slate-600 leading-relaxed">Alerts are queued on this device while Finance is closed. Open Finance to review them. They are recorded only after you approve. Match your Kotak account’s last four digits in Accounts. Tap an Atlas notification to open Review. Notification capture cannot recover old messages or hidden previews; direct SMS access can recover eligible bank messages.</p>
-                  <button className="w-full rounded-xl border border-slate-200 py-3 font-semibold" onClick={async () => { try { await trackingService.drainPendingNotifications(); setTrackingStatus(await trackingService.getStatus()); loadReviewQueue(); onTransactionsUpdated(); } catch { setFeedbackMessage({ type: "error", text: "Import failed. Your pending alerts remain saved for retry." }); } }}>Import pending alerts now</button>
+                  <button className="w-full rounded-xl border border-slate-200 py-3 font-semibold" onClick={async () => { try { await trackingService.reconcileMissedSms(true); setTrackingStatus(await trackingService.getStatus()); loadReviewQueue(); onTransactionsUpdated(); } catch { setFeedbackMessage({ type: "error", text: "Import failed. Your pending alerts remain saved for retry." }); } }}>Check for missed messages now</button>
                 </>
               )}
             </div>
@@ -752,7 +758,8 @@ export default function KotakTrackingModal({
           )}
 
           {/* TAB 4: REVIEW QUEUE (If items exist) */}
-          {activeTab === "REVIEW" && reviewItems.length === 0 && <div className="finance-review-empty"><CheckCircle2 size={40} /><h3>You’re all caught up.</h3><p>New bank messages will appear here for your approval.</p></div>}
+          {activeTab === "REVIEW" && unparsed.length > 0 && <section className="space-y-3"><h3>Messages that need a closer look</h3><p>Finance could not safely read these Kotak transaction formats. They remain on your phone until dismissed.</p>{unparsed.map(item=><article key={item.id} className="p-4 rounded-xl border border-slate-200 space-y-2"><p>{new Date(item.postTime).toLocaleString()}</p><p className="whitespace-pre-wrap break-words">{item.text}</p><button className="af-text-button" onClick={()=>{setAlertText(item.text);setParseResult(null);setActiveTab("PASTE");}}>Try manually</button><button className="af-text-button" onClick={()=>{if(confirm("Dismiss this alert without recording a transaction?"))void trackingService.dismissUnparsedSms(item.id).then(loadReviewQueue).catch(()=>setFeedbackMessage({type:"error",text:"Could not dismiss alert. It remains saved."}));}}>Dismiss</button></article>)}</section>}
+          {activeTab === "REVIEW" && reviewItems.length === 0 && unparsed.length===0 && <div className="finance-review-empty"><CheckCircle2 size={40} /><h3>You’re all caught up.</h3><p>New bank messages will appear here for your approval.</p></div>}
           {activeTab === "REVIEW" && reviewItems.length > 0 && (
             <div className="space-y-3">
               <div className="inbox-summary"><div><span>YOUR MONEY MOVES</span><h3>{reviewItems.length} awaiting approval</h3></div><span className="review-status-dot">Needs your review</span></div>

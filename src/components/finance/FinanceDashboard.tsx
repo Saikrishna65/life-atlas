@@ -355,7 +355,7 @@ export default function FinanceDashboardPage() {
   useEffect(() => {
     const resume = () => {
       if (document.visibilityState === "visible") {
-        notificationTrackingService.drainPendingNotifications().catch(console.warn);
+        notificationTrackingService.reconcileMissedSms().catch(console.warn);
       }
     };
     document.addEventListener("visibilitychange", resume);

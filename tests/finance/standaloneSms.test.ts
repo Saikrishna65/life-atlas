@@ -20,3 +20,29 @@ test("only Kotak sender IDs are accepted for direct SMS and notification preview
    assert.equal(parseBankAlert({...alert,packageName:"com.google.android.apps.messaging"}).success,false);
  }
 });
+
+import {smsOccurrence,beforeSmsCaptureStart} from "@/lib/finance/infrastructure/smsOccurrence";
+test("a delayed Kotak message uses its explicit Indian transaction date, not arrival date",()=>{
+ const raw={...sms("Rs.350 debited from Ac X3333 to Example Shop on 17-12-26. UPI Ref 222222222222."),postTimeIso:"2026-12-20T04:05:06Z"};
+ const parsed=KotakNotificationParser.parse(raw);
+ assert.equal(parsed.transaction?.occurredAt,"2026-12-17T06:30:00.000Z");
+ assert.equal(parsed.transaction?.dateOnly,true);
+ assert.deepEqual(smsOccurrence("Paid on 17-Dec-2026 at 10:15 PM",raw.postTimeIso),{occurredAt:"2026-12-17T16:45:00.000Z",dateOnly:false});
+ assert.equal(smsOccurrence("Ref 17-12-26",raw.postTimeIso).occurredAt,raw.postTimeIso);
+ assert.equal(smsOccurrence("Paid on 31-02-26",raw.postTimeIso).occurredAt,raw.postTimeIso);
+});
+test("fresh-start cutoff excludes older delayed transactions but not date-only same-day messages",()=>{
+ const start=Date.parse("2026-12-18T10:00:00Z");
+ const raw={...sms("Rs.350 debited from Ac X3333 to Example Shop on 17-12-26. UPI Ref 222222222222."),postTimeIso:"2026-12-20T04:05:06Z",captureStart:start};
+ assert.equal(KotakNotificationParser.parse(raw).success,false);
+ assert.equal(KotakNotificationParser.parse({...raw,captureStart:undefined}).success,true);
+ assert.equal(beforeSmsCaptureStart("2026-12-18T06:30:00Z",true,start),false);
+ assert.equal(beforeSmsCaptureStart("2026-12-18T06:30:00Z",false,start),true);
+});
+test("direct no-reference payments use message identity rather than day and amount",()=>{
+ const raw=sms("Rs.100 debited from Ac X3333 to Example Shop.");
+ const a=KotakNotificationParser.parse({...raw,id:"sms_a"}).transaction!;
+ const b=KotakNotificationParser.parse({...raw,id:"sms_b"}).transaction!;
+ assert.notEqual(a.normalizedFingerprint,b.normalizedFingerprint);
+ assert.equal(a.normalizedFingerprint,KotakNotificationParser.parse({...raw,id:"sms_a"}).transaction!.normalizedFingerprint);
+});

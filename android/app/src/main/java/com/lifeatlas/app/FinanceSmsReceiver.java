@@ -27,10 +27,16 @@ public final class FinanceSmsReceiver extends BroadcastReceiver {
         return isKotakSender(sender) && BankAlertFilter.accepts(BankAlertFilter.GOOGLE_MESSAGES, sender, body);
     }
     static boolean capture(Context context, String sender, String body, long timestamp, boolean notify) throws Exception {
+        return capture(context, sender, body, timestamp, notify, false);
+    }
+    static boolean capture(Context context, String sender, String body, long timestamp, boolean notify, boolean historical) throws Exception {
+        synchronized (BankNotificationStore.class) {
+        long start = BankNotificationStore.captureStart(context);
+        if (!historical && (start <= 0 || timestamp < start)) return false;
         if (!BankNotificationStore.enabled(context) || timestamp <= 0 || !isSupportedSender(sender)
             || !acceptsFinancialBody(sender, body)) return false;
         // Identical receiver and history events share the same source identity.
-        byte[] hash = MessageDigest.getInstance("SHA-256").digest((sender.toUpperCase(Locale.ROOT) + "\n" + body + "\n" + timestamp).getBytes(StandardCharsets.UTF_8));
+        byte[] hash = MessageDigest.getInstance("SHA-256").digest((sender.trim().toUpperCase(Locale.ROOT) + "\n" + body + "\n" + timestamp).getBytes(StandardCharsets.UTF_8));
         StringBuilder id = new StringBuilder("gmsg_");
         for (byte b : hash) id.append(String.format(Locale.US, "%02x", b & 255));
         SimpleDateFormat iso = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US);
@@ -38,9 +44,11 @@ public final class FinanceSmsReceiver extends BroadcastReceiver {
         JSONObject event = new JSONObject().put("id", id.toString()).put("packageName", SOURCE)
             .put("sender", sender).put("title", sender).put("text", body).put("postTime", timestamp)
             .put("postTimeIso", iso.format(new Date(timestamp)));
+        if (!historical) event.put("captureStart", start);
         if (!BankNotificationStore.enqueue(context, event)) return false;
         if (notify) FinanceReviewNotifications.show(context, event);
         return true;
+        }
     }
     @Override public void onReceive(Context context, Intent intent) {
         if (!Telephony.Sms.Intents.SMS_RECEIVED_ACTION.equals(intent.getAction()) || !BankNotificationStore.enabled(context)) return;
@@ -55,10 +63,10 @@ public final class FinanceSmsReceiver extends BroadcastReceiver {
                 body.append(part.getMessageBody());
                 if (body.length() > 20000) return;
             }
-            if (capture(context, sender, body.toString(), parts[0].getTimestampMillis(), true))
+            if (capture(context, sender, body.toString(), FinanceSmsInbox.messageTimestamp(parts[0].getTimestampMillis(), System.currentTimeMillis()), true))
                 KotakNotificationTrackerPlugin.signalNotification();
         } catch (Exception ignored) {
-            BankNotificationStore.error(context, "Could not capture a bank SMS. Import recent history to recover it.");
+            BankNotificationStore.error(context, "Could not capture a bank SMS. Open Finance to check missed messages.");
         }
     }
 }

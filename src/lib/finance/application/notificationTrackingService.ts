@@ -5,11 +5,11 @@ import type { TransactionSplit } from "../shared/transactionSplit";
  * 
  * Bridges native Android notification listener with Atlas Finance ledger:
  * - Drains durable native pending queue when app starts or resumes.
- * - Handles triple-source deduplication across Kotak App, SMS, and Truecaller.
+ * - Deduplicates direct Kotak SMS and supported legacy records.
  * - Matches transactions to active Kotak accounts.
  * - Categorizes and records transactions in the double-entry integer-paise ledger.
  * - Manages review queue for ambiguous or unmapped accounts.
- * - Zero cloud transmission; completely local and private.
+ * - Parsing and categorization run locally; the separate backup service handles saved records.
  */
 
 import { Capacitor, registerPlugin } from "@capacitor/core";
@@ -45,6 +45,8 @@ export interface IKotakNativePlugin {
     notificationPermissionGranted?: boolean;
     smsAvailable?: boolean;
     smsGranted?: boolean;
+    captureStart?: number;
+    lastInboxCheck?: number;
     lastEventTime: string | null;
     lastTransactionTime: string | null;
     lastError: string | null;
@@ -59,6 +61,7 @@ export interface IKotakNativePlugin {
   recordDuplicateIgnored(): Promise<{ success: boolean; count: number }>;
   clearTrackingData(): Promise<{ success: boolean }>;
   requestSmsAccess?(): Promise<{ granted: boolean }>;
+  reconcileSmsInbox?(): Promise<{imported:number;queueFull:boolean;more:boolean;completed:boolean}>;
   importSmsHistory?(options: { days: number }): Promise<{ imported: number; queueFull: boolean }>;
   requestReviewNotifications?(): Promise<{ granted: boolean }>;
   addListener(eventName: "notificationReceived", listener: (event: RawNotificationEvent) => void): Promise<{ remove: () => void }>;
@@ -89,10 +92,14 @@ export function setAutoPostEnabled(enabled: boolean): void { localStorage.setIte
 export class NotificationTrackingService {
   private processedFingerprints = new Set<string>();
   private reviewQueue: NotificationReviewItem[] = [];
+  private unparsedSms = new Map<string,RawNotificationEvent>();
   private operationQueue: Promise<unknown> = Promise.resolve();
   private listener: { remove: () => void } | null = null;
   private isListening = false;
   private lifecycle = 0;
+  private reconciling: Promise<void> | null = null;
+  private lastReconciliation = 0;
+  private inboxBacklog = false;
 
   constructor(
     private readonly uow: IUnitOfWork,
@@ -125,7 +132,28 @@ export class NotificationTrackingService {
     }
 
     // Drain queued events captured while app was closed
-    await this.drainPendingNotifications();
+    await this.reconcileMissedSms();
+  }
+
+  /** No network required. Coalesce startup/focus/resume and drain after each
+   * native batch; never advance the native checkpoint when the queue is full. */
+  reconcileMissedSms(force=false):Promise<void>{
+    if(this.reconciling)return this.reconciling;
+    this.reconciling=(async()=>{
+      await this.drainPendingNotifications();
+      const plugin=this.nativePluginOverride??getNativePlugin();
+      if(!plugin?.reconcileSmsInbox||(!force&&Date.now()-this.lastReconciliation<10000))return;
+      const status=await plugin.getTrackingStatus();
+      if(!status.enabled||!status.smsGranted)return;
+      for(let i=0;i<8;i++){
+        const result=await plugin.reconcileSmsInbox();
+        await this.drainPendingNotifications();
+        if(result.completed){this.inboxBacklog=false;this.lastReconciliation=Date.now();break;}
+        this.inboxBacklog=result.more||result.queueFull;
+        if(!result.more||result.queueFull)break;
+      }
+    })().finally(()=>{this.reconciling=null;});
+    return this.reconciling;
   }
 
   /**
@@ -263,7 +291,7 @@ export class NotificationTrackingService {
       merchant: parsed.merchantOrBeneficiary,
       categoryId,
       source: "manual",
-      externalId: parsed.referenceNumber ? `${parsed.bank ?? "kotak"}_notif_${parsed.referenceNumber}` : undefined,
+      externalId: this.eventExternalId(parsed),
       occurredAt: parsed.occurredAt,
       status: "posted",
       reviewRequired: options.sharedRepayment ? false : parsed.isAmbiguous,
@@ -295,11 +323,19 @@ export class NotificationTrackingService {
       const parseResult = parseBankAlert(raw);
 
       if (!parseResult.success || !parseResult.transaction) {
-        // Not a valid transaction (e.g. OTP, promotional, or unrecognized) -> ack and skip
+        // Explicit non-transactions and pre-start history may be discarded. A new
+        // Kotak format that passed native filtering stays queued for local review.
+        const reason=parseResult.rejectedReason||"";
+        if(raw.packageName==="atlas.finance.sms" && !/^(Rejected:|Transaction predates automatic capture|Only Kotak bank SMS)/.test(reason)){
+          this.unparsedSms.set(raw.id,raw);
+          continue;
+        }
+        this.unparsedSms.delete(raw.id);
         ackIds.push(raw.id);
         continue;
       }
 
+      this.unparsedSms.delete(raw.id);
       const parsed = parseResult.transaction;
       const fp = parsed.normalizedFingerprint;
 
@@ -350,7 +386,7 @@ export class NotificationTrackingService {
           await this.transactionService.recordTransaction({ accountId: matchedAccount.id, currency: "INR", paymentKind: "purchase", amountPaise: parsed.amountPaise,
             direction: parsed.direction, description: parsed.merchantOrBeneficiary, merchant: parsed.merchantOrBeneficiary, categoryId,
             source: "notification", externalId: `${parsed.bank ?? "kotak"}_notif_${parsed.referenceNumber}`, occurredAt: parsed.occurredAt,
-            status: "posted", reviewRequired: false, notes: "[Direct SMS — automatic local rule]" });
+            status: "posted", reviewRequired: false, notes: "[Direct SMS — automatic local rule]"+(parsed.dateOnly?" (SMS date; time unknown)":"") });
           this.processedFingerprints.add(fp); ackIds.push(raw.id); processedCount++;
           continue;
         } catch { /* Ledger failure leaves the durable SMS pending for review. */ }
@@ -428,12 +464,19 @@ export class NotificationTrackingService {
   /**
    * Checks whether the transaction was already recorded in the ledger
    */
+  private eventExternalId(parsed:ParsedNotificationTransaction):string|undefined{
+    if(parsed.referenceNumber)return `${parsed.bank??"kotak"}_notif_${parsed.referenceNumber}`;
+    if(parsed.sourcePackage==="atlas.finance.sms")return `kotak_sms_${parsed.rawEventId}`;
+    return undefined;
+  }
+
   private async checkExistingLedgerDuplicate(parsed: ParsedNotificationTransaction): Promise<boolean> {
     // 1. Check by external reference ID
-    if (parsed.referenceNumber) {
-      const existing = await this.uow.transactions.getByExternalId(`${parsed.bank ?? "kotak"}_notif_${parsed.referenceNumber}`);
-      if (existing) return true;
-    }
+    const externalId=this.eventExternalId(parsed);
+    if (externalId && await this.uow.transactions.getByExternalId(externalId)) return true;
+    // A direct SMS has a stable message identity. Same amount/payee/day isn't
+    // proof of duplication; preserve distinct payments for approval.
+    if(parsed.sourcePackage==="atlas.finance.sms")return false;
 
     // 2. Check same-day matching amount & merchant
     const dayPrefix = parsed.occurredAt.split("T")[0];
@@ -494,6 +537,8 @@ export class NotificationTrackingService {
           notificationPermissionGranted: nativeStatus.notificationPermissionGranted,
           smsAvailable: nativeStatus.smsAvailable,
           smsGranted: nativeStatus.smsGranted,
+          captureStart: nativeStatus.captureStart,
+          lastInboxCheck: nativeStatus.lastInboxCheck,
           isNativeAndroid,
           lastEventTime: nativeStatus.lastEventTime,
           lastTransactionTime: nativeStatus.lastTransactionTime,
@@ -530,6 +575,7 @@ export class NotificationTrackingService {
     const plugin = this.nativePluginOverride ?? getNativePlugin();
     if (!plugin) return false;
     const res = await plugin.setTrackingEnabled({ enabled });
+    if(res.enabled)await this.reconcileMissedSms(true).catch(()=>{});
     return res.enabled;
   }
 
@@ -544,7 +590,9 @@ export class NotificationTrackingService {
 
   async requestSmsAccess(): Promise<boolean> {
     const plugin = this.nativePluginOverride ?? getNativePlugin();
-    return (await plugin?.requestSmsAccess?.())?.granted ?? false;
+    const granted=(await plugin?.requestSmsAccess?.())?.granted??false;
+    if(granted)await this.reconcileMissedSms(true).catch(()=>{});
+    return granted;
   }
 
   async importSmsHistory(days: number): Promise<{ imported: number; queueFull: boolean }> {
@@ -564,6 +612,15 @@ export class NotificationTrackingService {
   /**
    * Returns pending items in review queue
    */
+  getUnparsedSms():RawNotificationEvent[]{return Array.from(this.unparsedSms.values());}
+  async dismissUnparsedSms(id:string):Promise<void>{
+    return this.serialize(async()=>{
+      const plugin=this.nativePluginOverride??getNativePlugin();
+      if(!this.unparsedSms.has(id))return;
+      await plugin?.acknowledgeNotifications({ids:[id]});
+      this.unparsedSms.delete(id);this.announceUpdate();
+    });
+  }
   getReviewQueue(): NotificationReviewItem[] {
     return this.reviewQueue.filter((i) => i.status === "pending");
   }
@@ -579,7 +636,8 @@ export class NotificationTrackingService {
     sharedRepayment?: RepaymentSelection,
     rememberMerchant = false
   ): Promise<void> {
-    return this.serialize(() => this.recordReviewedItem(itemId, accountId, categoryId, sharedSplit, sharedRepayment, rememberMerchant));
+    await this.serialize(() => this.recordReviewedItem(itemId, accountId, categoryId, sharedSplit, sharedRepayment, rememberMerchant));
+    if(this.inboxBacklog)void this.reconcileMissedSms(true).catch(()=>{});
   }
 
   private async recordReviewedItem(itemId: string, accountId: ID, categoryId?: ID, sharedSplit?: TransactionSplit, sharedRepayment?: RepaymentSelection, rememberMerchant = false): Promise<void> {
@@ -615,13 +673,11 @@ export class NotificationTrackingService {
       merchant: item.parsedTransaction.merchantOrBeneficiary,
       categoryId: approvedCategory,
       source: "notification",
-      externalId: item.parsedTransaction.referenceNumber
-        ? `${item.parsedTransaction.bank ?? "kotak"}_notif_${item.parsedTransaction.referenceNumber}`
-        : undefined,
+      externalId: this.eventExternalId(item.parsedTransaction),
       occurredAt: item.parsedTransaction.occurredAt,
       status: "posted",
       reviewRequired: false,
-      notes: `[Auto-tracked from ${item.parsedTransaction.sourceType.toUpperCase()} - User Approved]`,
+      notes: `[Auto-tracked from ${item.parsedTransaction.sourceType.toUpperCase()} - User Approved]`+(item.parsedTransaction.dateOnly?" (SMS date; time unknown)":""),
     });
 
     if (rememberMerchant && approvedCategory && !sharedRepayment && item.parsedTransaction.paymentKind === "purchase") {
@@ -640,7 +696,8 @@ export class NotificationTrackingService {
    * Dismisses a review queue item without recording in ledger
    */
   async dismissReviewItem(itemId: string): Promise<void> {
-    return this.serialize(() => this.dismissItem(itemId));
+    await this.serialize(() => this.dismissItem(itemId));
+    if(this.inboxBacklog)void this.reconcileMissedSms(true).catch(()=>{});
   }
 
   private async dismissItem(itemId: string): Promise<void> {
@@ -678,5 +735,6 @@ export class NotificationTrackingService {
     }
     this.processedFingerprints.clear();
     this.reviewQueue = [];
+    this.unparsedSms.clear();
   }
 }

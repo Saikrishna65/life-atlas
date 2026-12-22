@@ -13,9 +13,27 @@ final class BankNotificationStore {
     }
     static boolean enabled(Context context) { return prefs(context).getBoolean("enabled", false); }
     static synchronized void setEnabled(Context context, boolean enabled) {
-        if (!prefs(context).edit().putBoolean("enabled", enabled).commit()) throw new IllegalStateException("Could not save tracking preference");
+        SharedPreferences.Editor change = prefs(context).edit().putBoolean("enabled", enabled);
+        if (enabled && isFinance(context) && prefs(context).getLong("captureStart", 0) == 0)
+            change.putLong("captureStart", System.currentTimeMillis());
+        if (!change.commit()) throw new IllegalStateException("Could not save tracking preference");
     }
-    private static boolean encryptedQueue(Context context) { return "com.lifeatlas.finance".equals(context.getPackageName()); }
+    static boolean isFinance(Context context) { return "com.lifeatlas.finance".equals(context.getPackageName()); }
+    private static boolean encryptedQueue(Context context) { return isFinance(context); }
+    // Existing installs without a cutoff start from the upgrade, never from their old inbox.
+    static synchronized long captureStart(Context context) {
+        long start = prefs(context).getLong("captureStart", 0);
+        if (start == 0 && enabled(context) && isFinance(context)) {
+            start = System.currentTimeMillis();
+            if (!prefs(context).edit().putLong("captureStart", start).commit()) throw new IllegalStateException("Could not save capture start");
+        }
+        return start;
+    }
+    static synchronized long checkpoint(Context context, String key) { return prefs(context).getLong(key, 0); }
+    static synchronized boolean saveScan(Context context, long start, long date, long id, long completed) {
+        if (!enabled(context) || start != captureStart(context)) return false;
+        return prefs(context).edit().putLong("smsScanDate", date).putLong("smsScanId", id).putLong("smsScanCompleted", completed).commit();
+    }
     private static String serializeQueue(Context context, JSONArray queue) {
         try { return encryptedQueue(context) ? FinanceSmsQueueCipher.encrypt(queue.toString()) : queue.toString(); }
         catch (Exception e) { throw new IllegalStateException("Could not protect bank alert queue", e); }
@@ -63,6 +81,6 @@ final class BankNotificationStore {
     static synchronized void processed(Context context, String timestamp) { prefs(context).edit().putString("lastTransactionTime", timestamp).commit(); }
     static synchronized void clear(Context context) {
         boolean enabled = enabled(context);
-        if (!prefs(context).edit().clear().putBoolean("enabled", enabled).commit()) throw new IllegalStateException("Could not clear tracking data");
+        if (!prefs(context).edit().clear().putBoolean("enabled", enabled).putLong("captureStart", isFinance(context) ? System.currentTimeMillis() : 0).commit()) throw new IllegalStateException("Could not clear tracking data");
     }
 }

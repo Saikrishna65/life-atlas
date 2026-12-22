@@ -16,6 +16,7 @@ import {
 } from "../domain/notificationModels";
 import { rupeesToPaise } from "../domain/money";
 import { TransactionDirection, Paise } from "../domain/models";
+import { smsOccurrence, beforeSmsCaptureStart } from "./smsOccurrence";
 import { normalizeMerchant } from "../application/categorizationService";
 
 export interface ParseResult {
@@ -75,7 +76,9 @@ export class KotakNotificationParser {
     const merchantOrBeneficiary = this.formatMerchantName(rawMerchant);
 
     // 8. Occurrence Timestamp
-    const occurredAt = event.postTimeIso || new Date(event.postTime || Date.now()).toISOString();
+    const fallback = event.postTimeIso || new Date(event.postTime || Date.now()).toISOString();
+    const {occurredAt,dateOnly}=smsOccurrence(text,fallback);
+    if(event.captureStart && beforeSmsCaptureStart(occurredAt,dateOnly,event.captureStart))return {success:false,rejectedReason:"Transaction predates automatic capture"};
     const dateKey = occurredAt.split("T")[0];
 
     // 9. Compute Deduplication Fingerprint
@@ -84,6 +87,8 @@ export class KotakNotificationParser {
     let normalizedFingerprint: string;
     if (referenceNumber) {
       normalizedFingerprint = `ref:kotak:${accountMask || "any"}:${referenceNumber.toUpperCase()}`;
+    } else if (event.packageName === "atlas.finance.sms") {
+      normalizedFingerprint = `sms:kotak:${event.id}`;
     } else {
       normalizedFingerprint = `fp:kotak:${accountMask || "any"}:${dateKey}:${transactionAmountPaise}:${direction}:${merchantOrBeneficiary.toLowerCase()}`;
     }
@@ -102,6 +107,7 @@ export class KotakNotificationParser {
       amountPaise: transactionAmountPaise,
       direction,
       occurredAt,
+      dateOnly,
       merchantOrBeneficiary,
       accountMask,
       referenceNumber,

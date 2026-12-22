@@ -58,7 +58,7 @@ public class KotakNotificationTrackerPlugin extends Plugin {
         call.resolve(new JSObject().put("granted", granted));
     }
     private boolean financePackage() { return "com.lifeatlas.finance".equals(getContext().getPackageName()); }
-    private boolean smsGranted() { return financePackage() && ContextCompat.checkSelfPermission(getContext(), Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED && ContextCompat.checkSelfPermission(getContext(), Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED; }
+    private boolean smsGranted() { return FinanceSmsInbox.allowed(getContext()); }
     @PluginMethod public void requestSmsAccess(PluginCall call) {
         if (!financePackage()) { call.resolve(new JSObject().put("granted", false)); return; }
         if (smsGranted()) smsPermissionResult(call);
@@ -85,17 +85,29 @@ public class KotakNotificationTrackerPlugin extends Plugin {
                     String sender = cursor.getString(0);
                     if (!FinanceSmsReceiver.isSupportedSender(sender)) continue;
                     long timestamp = cursor.getLong(2); if (timestamp <= 0) timestamp = cursor.getLong(3);
-                    if (FinanceSmsReceiver.capture(getContext(), sender, cursor.getString(1), timestamp, false)) imported++;
+                    if (FinanceSmsReceiver.capture(getContext(), sender, cursor.getString(1), timestamp, false, true)) imported++;
                 }
                 signalNotification();
                 call.resolve(new JSObject().put("imported", imported).put("queueFull", full));
             } catch (Exception ignored) { call.reject("SMS history could not be imported. Captured alerts remain queued."); }
         });
     }
+    @PluginMethod public void reconcileSmsInbox(PluginCall call) {
+        getBridge().execute(() -> {
+            try {
+                FinanceSmsInbox.Result result = FinanceSmsInbox.scan(getContext());
+                if (result.imported > 0) signalNotification();
+                call.resolve(new JSObject().put("imported", result.imported).put("queueFull", result.queueFull).put("more", result.more).put("completed", result.completed));
+            } catch (Exception e) {
+                BankNotificationStore.error(getContext(), "Missed SMS check could not finish. Open Finance to retry.");
+                call.reject("Missed SMS check could not finish.");
+            }
+        });
+    }
     @PluginMethod public void getTrackingStatus(PluginCall call) {
         try {
             JSObject status = new JSObject().put("enabled", BankNotificationStore.enabled(getContext())).put("permissionGranted", granted() || smsGranted()).put("notificationPermissionGranted", granted()).put("smsAvailable", financePackage()).put("smsGranted", smsGranted())
-                .put("pendingCount", BankNotificationStore.pending(getContext()).length()).put("reviewNotificationsGranted", FinanceReviewNotifications.allowed(getContext()));
+                .put("captureStart", BankNotificationStore.captureStart(getContext())).put("lastInboxCheck", BankNotificationStore.checkpoint(getContext(), "smsScanCompleted")).put("pendingCount", BankNotificationStore.pending(getContext()).length()).put("reviewNotificationsGranted", FinanceReviewNotifications.allowed(getContext()));
             for (String key : new String[]{"lastEventTime", "lastTransactionTime", "lastError"}) status.put(key, BankNotificationStore.string(getContext(), key) == null ? org.json.JSONObject.NULL : BankNotificationStore.string(getContext(), key));
             for (String key : new String[]{"eventsReceivedCount", "duplicatesIgnoredCount"}) status.put(key, BankNotificationStore.count(getContext(), key));
             call.resolve(status);

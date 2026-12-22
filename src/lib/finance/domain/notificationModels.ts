@@ -21,6 +21,7 @@ export interface RawNotificationEvent {
   postTime: number;
   postTimeIso: string;
   notificationKey?: string;
+  captureStart?: number;
 }
 
 /**
@@ -35,6 +36,7 @@ export interface ParsedNotificationTransaction {
   amountPaise: Paise;
   direction: TransactionDirection;
   occurredAt: ISODateString;
+  dateOnly?: boolean;
   merchantOrBeneficiary: string;
   accountMask?: string; // Last 4 digits of account / card if present
   referenceNumber?: string; // UTR, RRN, or UPI/IMPS reference
@@ -69,6 +71,8 @@ export interface NotificationTrackingStatus {
   notificationPermissionGranted?: boolean;
   smsAvailable?: boolean;
   smsGranted?: boolean;
+  captureStart?: number;
+  lastInboxCheck?: number;
   isNativeAndroid: boolean;
   lastEventTime: string | null;
   lastTransactionTime: string | null;
