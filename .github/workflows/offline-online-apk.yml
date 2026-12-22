@@ -1,27 +1,16 @@
-name: Build offline and online Atlas APK
+name: Build Atlas Finance update
 on:
   push:
-    branches: ['build/atlas-offline-online-*']
-  workflow_dispatch:
-    inputs:
-      install_update:
-        description: Build a compatible APK without live cloud tests
-        type: boolean
-        default: true
-      fresh_install:
-        description: Fresh install with preserved key (NOT an update for older certificates)
-        type: boolean
-        default: false
+    branches: ['build/atlas-offline-online-finance-*']
 permissions:
   contents: write
   actions: read
   id-token: write
 concurrency:
-  group: atlas-offline-online-${{ github.ref }}
+  group: atlas-finance-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  install-update:
-    if: ${{ inputs.install_update || startsWith(github.ref_name, 'build/atlas-offline-online-install-update-') }}
+  finance-update:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -38,148 +27,75 @@ jobs:
         with:
           packages: platform-tools
           log-accepted-android-sdk-licenses: false
-      - name: Validate and bundle app without accessing personal cloud data
+      - name: Validate source
         run: |
           npm ci
           npx prisma generate
           npx tsc --noEmit
-          node --test tests/mobile/*.test.mjs
-          node --import tsx --test tests/mobile/startup.test.ts
-          node --import tsx --test tests/r2/*.test.ts
-          node --import tsx --test tests/studio/*.test.ts tests/gallery/*.test.ts tests/music/*.test.ts tests/vault/websitePayload.test.ts tests/public/public-loading.test.ts tests/public/globe-trip-pins.test.ts
-          node --import tsx --test tests/cloud-vault/signingAuthorization.test.ts
-          node --import tsx --test tests/atlas-ai/*.test.ts tests/wakeword/*.test.ts tests/atlas-voice-assistant.test.ts tests/security/*.test.ts
-          npm run build:mobile
-          npx cap sync android
-      - name: Load existing signing key only (never replace or rotate)
+          node --import tsx --test tests/finance/*.test.ts tests/account/*.test.ts tests/cloud-vault/*.test.ts
+          sdkmanager 'platforms;android-34' 'build-tools;34.0.0'
+      - name: Load preserved signing identity
         run: node scripts/prepare-signing.mjs --require-existing
-      - name: Build update APKs and test native plugins
-        run: |
-          sdkmanager 'platforms;android-34' 'build-tools;34.0.0'
-          bash android/gradlew -p android --no-daemon --max-workers=2 :app:testDebugUnitTest :app:testPreviewUnitTest :app:assembleDebug :app:assemblePreview
-      - name: Refuse incompatible APKs and prepare downloads
-        run: |
-          mkdir -p apk-download
-          cp android/app/build/outputs/apk/debug/app-debug.apk apk-download/atlas-offline-online.apk
-          cp android/app/build/outputs/apk/preview/app-preview.apk apk-download/atlas-next.apk
-          if [ "${{ inputs.fresh_install || endsWith(github.ref_name, '-fresh-install') }}" = "true" ]; then
-            node scripts/verify-apk-update.mjs apk-download --fresh-install
-          else
-            node scripts/verify-apk-update.mjs apk-download
-          fi
-          cp apk-download/atlas-next.apk apk-download/atlas.apk
-          if [ "${{ inputs.fresh_install || endsWith(github.ref_name, '-fresh-install') }}" != "true" ]; then
-            node scripts/create-update-manifest.mjs apk-download atlas-install-update-${{ github.run_id }}
-          else
-            printf '{"schemaVersion":1,"packages":[]}\n' > apk-download/atlas-update.json
-          fi
-          cp mobile/INSTALL-UPDATE.md apk-download/INSTALL.txt
-          cd apk-download
-          sha256sum atlas-offline-online.apk atlas-next.apk atlas.apk > SHA256SUMS.txt
-          zip -9 ../atlas-install-update.zip atlas.apk atlas-offline-online.apk atlas-next.apk atlas-update.json INSTALL.txt SHA256SUMS.txt signing-compatibility.json
-      - name: Publish verified downloads
-        uses: actions/github-script@v7
+      - uses: actions/download-artifact@v4
         with:
-          script: |
-            const fs = require('fs');
-            const tag = `atlas-install-update-${context.runId}`;
-            const report = JSON.parse(fs.readFileSync('apk-download/signing-compatibility.json', 'utf8'));
-            const fresh = report.reports.some(item => item.installMode === 'fresh-install');
-            const note = fresh ? 'FRESH INSTALL: signing was checked against the preserved key. This is not offered as an update for older certificates. Use only if that package is not installed. Do not uninstall an app with unsaved data.' : 'UPDATE: certificates match the published 1.4.4 stable build. Older or locally signed releases can differ.';
-            const release = await github.rest.repos.createRelease({...context.repo, tag_name: tag, target_commitish: context.sha, name: 'Atlas ' + report.reports[0].versionName + ' — ' + (fresh ? 'fresh install, stable signing' : 'verified update'), prerelease: true, body: note + '\n\nDownload atlas.apk for Atlas (updates your existing Atlas installation). It includes the Atlas Gallery launcher and integrated Atlas AI. The legacy atlas-offline-online.apk is only for the older com.lifeatlas.app package; its storage remains separate. Read INSTALL.txt and signing-compatibility.json in the ZIP. No personal cloud data was uploaded or restored by this build.'});
-            for (const [name, file, type] of [['atlas.apk', 'apk-download/atlas.apk', 'application/vnd.android.package-archive'], ['atlas-update.json', 'apk-download/atlas-update.json', 'application/json'], ['atlas-offline-online.apk', 'apk-download/atlas-offline-online.apk', 'application/vnd.android.package-archive'], ['atlas-next.apk', 'apk-download/atlas-next.apk', 'application/vnd.android.package-archive'], ['atlas-install-update.zip', 'atlas-install-update.zip', 'application/zip']]) {
-              await github.rest.repos.uploadReleaseAsset({...context.repo, release_id: release.data.id, name, data: fs.readFileSync(file), headers: {'content-type': type}});
-            }
-            await core.summary.addHeading('Verified Android update').addLink('Downloads and install instructions', release.data.html_url).write();
-      - name: Remove signing material from runner
-        if: always()
-        run: rm -f "$HOME/.android/debug.keystore"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: install-update-test-reports
-          path: android/app/build/reports/tests/
-  apk:
-    if: ${{ !inputs.install_update && !startsWith(github.ref_name, 'build/atlas-offline-online-install-update-') }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: platform-tools
-          log-accepted-android-sdk-licenses: false
-      - name: Install and validate all app sections
+          name: verified-atlas-and-finance
+          run-id: 51040810996
+          github-token: ${{ github.token }}
+          path: previous-apk
+      - name: Build standalone Finance
+        env:
+          ATLAS_FINANCE_ONLY: '1'
         run: |
-          npm ci
-          npx prisma generate
-          npx tsc --noEmit
-          node --import tsx --test tests/**/*.test.ts
-          npm run build:mobile
-      - name: Verify bundled screens offline and service routing online
-        run: |
-          npm install --no-save --package-lock=false @playwright/test@1.56.1
-          npx playwright install chromium --with-deps
-          mkdir -p mobile-test-results
-          node scripts/mobile-smoke.cjs
-      - name: Verify real cloud upload and reinstall recovery
-        run: node --import tsx scripts/verify-live-cloud.mts
-      - name: Prepare persistent private Android signing identity
-        run: node scripts/prepare-signing.mjs
-      - name: Build current Android plugins
-        run: |
+          npm run build:finance
           npx cap sync android
-          sdkmanager 'platforms;android-34' 'build-tools;34.0.0'
-          cd android
-          bash gradlew --no-daemon --max-workers=2 :app:testDebugUnitTest :app:testPreviewUnitTest :app:assembleDebug :app:assemblePreview
-      - name: Check hosted online services without modifying data
-        run: node scripts/check-online-services.mjs
-      - name: Verify APK and prepare ZIP
-        run: |
+          bash android/gradlew -p android --no-daemon --max-workers=2 :app:clean :app:testDebugUnitTest --tests 'com.lifeatlas.app.Finance*Test' --tests 'com.lifeatlas.app.AtlasCompanionPolicyTest' :app:assembleDebug
           mkdir -p apk-download
-          cp android/app/build/outputs/apk/debug/app-debug.apk apk-download/atlas-offline-online.apk
-          cp android/app/build/outputs/apk/preview/app-preview.apk apk-download/atlas-next.apk
-          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose apk-download/atlas-next.apk
-          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging apk-download/atlas-next.apk > /tmp/atlas-preview-package.txt
-          node -e 'const fs=require("fs");const info=fs.readFileSync("/tmp/atlas-preview-package.txt","utf8");const quote=String.fromCharCode(39);if(!info.includes("package: name="+quote+"com.lifeatlas.app.next"+quote)||!info.includes("application-label:"+quote+"Atlas"+quote))throw Error("Preview must have its own app id and label");console.log("SIDE_BY_SIDE_PREVIEW=com.lifeatlas.app.next");'
-          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose apk-download/atlas-offline-online.apk
-          curl -fsSL 'https://github.com/Saikrishna65/life-atlas/releases/download/atlas-offline-online-41396552543/atlas-offline-online.zip' -o /tmp/atlas-previous.zip
-          unzip -p /tmp/atlas-previous.zip atlas-offline-online.apk > /tmp/atlas-previous.apk
-          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs apk-download/atlas-offline-online.apk > /tmp/atlas-current-certs.txt
-          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs /tmp/atlas-previous.apk > /tmp/atlas-previous-certs.txt
-          node -e "const fs=require('fs');const cert=p=>fs.readFileSync(p,'utf8').match(/certificate SHA-256 digest: (.+)/)[1];const compatible=cert('/tmp/atlas-current-certs.txt')===cert('/tmp/atlas-previous-certs.txt');console.log('SIGNING_COMPATIBILITY='+compatible);fs.writeFileSync('apk-download/signing-compatibility.json',JSON.stringify({previousVersion:'1.3.1',canUpdateWithoutUninstall:compatible,existingDatabasesPreserved:true,previewPackageId:'com.lifeatlas.app.next',previewInstallsAlongsideExistingApp:true,persistentSigningIdentity:true},null,2));"
-          cp mobile/INSTALL.md apk-download/INSTALL.txt
-          cd apk-download
-          sha256sum atlas-offline-online.apk atlas-next.apk > SHA256SUMS.txt
-          zip -9 ../atlas-offline-online.zip atlas-offline-online.apk atlas-next.apk INSTALL.txt SHA256SUMS.txt service-health.json signing-compatibility.json
-      - name: Publish downloadable ZIP to GitHub
+          cp android/app/build/outputs/apk/debug/app-debug.apk apk-download/atlas-finance.apk
+      - name: Verify APK identities and create Finance catalog
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import {execFileSync} from 'node:child_process';
+          import {createHash} from 'node:crypto';
+          const sdk=process.env.ANDROID_HOME+'/build-tools/34.0.0/';
+          const tag='atlas-finance-'+process.env.GITHUB_RUN_ID+'-'+process.env.GITHUB_RUN_ATTEMPT;
+          const cert=process.env.ATLAS_SIGNING_CERT_SHA256;
+          if(!/^[0-9a-f]{64}$/.test(cert))throw Error('Signing identity missing');
+          const verify=(name,id)=>{
+            const path='apk-download/'+name, bytes=fs.readFileSync(path);
+            const signed=execFileSync(sdk+'apksigner',['verify','--print-certs',path],{encoding:'utf8'});
+            const signers=[...signed.matchAll(/Signer #\d+ certificate SHA-256 digest: ([0-9a-f]+)/g)].map(m=>m[1]);
+            if(signers.length!==1||signers[0]!==cert)throw Error('Unexpected signer');
+            const info=execFileSync(sdk+'aapt',['dump','badging',path],{encoding:'utf8'});
+            const match=info.match(/package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'/);
+            if(!match||match[1]!==id||bytes.length>300*1024*1024)throw Error('Unexpected APK metadata');
+            return {packageId:id,versionCode:Number(match[2]),versionName:match[3],bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex'),signerSha256:cert,url:'https://github.com/'+process.env.GITHUB_REPOSITORY+'/releases/download/'+tag+'/'+name};
+          };
+          const finance=verify('atlas-finance.apk','com.lifeatlas.finance');
+          fs.writeFileSync('apk-download/atlas-apps.json',JSON.stringify({schemaVersion:1,packages:[finance],notes:'Standalone Atlas Finance with Kotak-only transaction tracking.'},null,2));
+          const oldPath='previous-apk/atlas-finance.apk';
+          const old=execFileSync(sdk+'apksigner',['verify','--print-certs',oldPath],{encoding:'utf8'});
+          const priorSigners=[...old.matchAll(/Signer #\d+ certificate SHA-256 digest: ([0-9a-f]+)/g)].map(m=>m[1]);
+          const previous=execFileSync(sdk+'aapt',['dump','badging',oldPath],{encoding:'utf8'}).match(/package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'/);
+          if(priorSigners.length!==1||priorSigners[0]!==cert||!previous||previous[1]!==finance.packageId||finance.versionCode<=Number(previous[2])||finance.versionCode!==2)throw Error('Incompatible update: signer, package or version mismatch');
+          fs.writeFileSync('apk-download/build-verification.json',JSON.stringify({finance,previous:{packageId:previous[1],versionCode:Number(previous[2]),versionName:previous[3],signerSha256:priorSigners[0]},compatibleUpdate:true},null,2));
+          JS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-atlas-finance-update
+          path: apk-download/
+      - name: Publish verified Finance update
         uses: actions/github-script@v7
         with:
           script: |
             const fs=require('fs');
-            const tag=`atlas-offline-online-${context.runId}`;
-            const health=JSON.parse(fs.readFileSync('apk-download/service-health.json','utf8'));
-            const healthNote=`\n\nLive checks: Music API ${health.music.status}; Control Room database ${health.controlRoom.database}; Studio endpoint ${health.studio.status}. See service-health.json inside the ZIP. Direct cloud backup and restore work without recovery codes. This update preserves existing app and cloud data.`;
-            const release=await github.rest.repos.createRelease({...context.repo,tag_name:tag,target_commitish:context.sha,name:'Atlas 1.6.0 — Atlas Trips Widget, Hybrid Live Tracking & Tungnath Trek',prerelease:true,body:'Download atlas-offline-online.zip below for Atlas 1.6.0 featuring Atlas Trips Android Home Screen Widget, Hybrid Live Trip Tracking with GPS route mapping, background foreground expedition service, Tungnath trek itinerary integration, refined finance spacing, persistent background music playback, and finance home screen widget. Install atlas-next.apk to test alongside your current app with separate local storage. Your existing app and its local data stay intact. Read INSTALL.txt before installing the standard APK. This builds the current native plugins and bundles the app screens for offline use. Online features call the hosted Atlas service; their availability depends on that service and its configured connections. See INSTALL.txt inside the ZIP.'+healthNote});
-            await github.rest.repos.uploadReleaseAsset({...context.repo,release_id:release.data.id,name:'atlas-offline-online.zip',data:fs.readFileSync('atlas-offline-online.zip'),headers:{'content-type':'application/zip'}});
-            for(const [path,name,type] of [['mobile-test-results/redesign-trip-library.jpg','trip-vault-preview.jpg','image/jpeg'],['mobile-test-results/control-room-overview-390.png','control-center-preview.png','image/png']]){if(fs.existsSync(path))await github.rest.repos.uploadReleaseAsset({...context.repo,release_id:release.data.id,name,data:fs.readFileSync(path),headers:{'content-type':type}});}
-            core.summary.addHeading('Download APK ZIP').addLink('atlas-offline-online.zip',`https://github.com/${context.repo.owner}/${context.repo.repo}/releases/download/${tag}/atlas-offline-online.zip`).write();
-      - uses: actions/upload-artifact@v4
+            const tag='atlas-finance-'+context.runId+'-'+process.env.GITHUB_RUN_ATTEMPT;
+            const release=await github.rest.repos.createRelease({...context.repo,tag_name:tag,target_commitish:context.sha,name:'Atlas Finance 1.0.1 — refined experience',draft:true,prerelease:false,make_latest:'false',body:'Install atlas-finance.apk over the existing Atlas Finance application without uninstalling. This release verifies the package, signing certificate and increasing version against the previous published APK. Includes refined dashboard, analytics, onboarding, cloud recovery and optional Midnight appearance. No personal data or credentials are bundled.'});
+            for(const name of ['atlas-finance.apk','atlas-apps.json','build-verification.json']){
+              await github.rest.repos.uploadReleaseAsset({...context.repo,release_id:release.data.id,name,data:fs.readFileSync('apk-download/'+name),headers:{'content-type':name.endsWith('.apk')?'application/vnd.android.package-archive':'application/json'}});
+            }
+            const published=await github.rest.repos.updateRelease({...context.repo,release_id:release.data.id,draft:false,make_latest:'false'});
+            await core.summary.addLink('Verified downloads',published.data.html_url).write();
+      - name: Remove signing material
         if: always()
-        with:
-          name: atlas-offline-online-tests
-          path: |
-            mobile-test-results/
-            android/app/build/reports/tests/
-      - uses: actions/upload-artifact@v4
-        with:
-          name: atlas-offline-online-apk
-          path: apk-download/
+        run: rm -f "$HOME/.android/debug.keystore"
