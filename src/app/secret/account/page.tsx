@@ -42,7 +42,7 @@ export default function AccountPage() {
       !status?<p role="status">{error?'Unable to check your account.':'Checking your account…'}</p>:
       !status.configured?<><h2>One-time setup remaining</h2><p>Google sign-in needs to be configured on the Atlas server before account recovery can be used. Existing local data and backups are unchanged.</p></>:
       !status.account?<><h2>Welcome to your Atlas</h2><p>Sign in with your Google account to connect encrypted app-data backup. No Atlas recovery code to type.</p><button className="oc-primary" onClick={signIn}>Continue with Google</button></>:
-      <><h2>Your account</h2><p>{status.account.email}</p>
+      <><h2>Your account</h2><p>{status.account.email}</p><Link href="/secret/account/credentials" className="oc-secondary">Manage encrypted service keys</Link>
         {!backup?<button className="oc-primary" disabled={busy} onClick={()=>void run(refresh)}>Connect app-data backup</button>:<>
           <p>{saved.length?`Saved sections: ${saved.join(', ')}.`:'No app-data backup saved yet.'}</p>
           <p>Trips, Finance, Music records, Creator Studio and preferences. Phone photo/video originals and native gallery organisation are not included in this account backup yet.</p>
