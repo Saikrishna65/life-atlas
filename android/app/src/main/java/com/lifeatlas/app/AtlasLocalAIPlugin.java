@@ -18,6 +18,7 @@ import android.speech.tts.UtteranceProgressListener;
 import android.speech.tts.Voice;
 import androidx.core.content.ContextCompat;
 import com.getcapacitor.JSObject;
+import com.getcapacitor.JSArray;
 import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -26,6 +27,8 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
@@ -141,16 +144,45 @@ public class AtlasLocalAIPlugin extends Plugin {
         && SpeechRecognizer.isOnDeviceRecognitionAvailable(getContext());
   }
 
-  private Voice offlineVoice() {
-    if (!ttsReady || tts == null) return null;
+  private List<Voice> installedVoices() {
+    List<Voice> result = new ArrayList<>();
+    if (!ttsReady || tts == null) return result;
     Set<Voice> voices = tts.getVoices();
-    if (voices == null) return null;
-    String language = Locale.getDefault().getLanguage();
+    if (voices == null) return result;
     for (Voice voice : voices)
       if (!voice.isNetworkConnectionRequired()
-          && !voice.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)
-          && voice.getLocale().getLanguage().equals(language)) return voice;
-    return null;
+          && !voice.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)) result.add(voice);
+    Locale locale = Locale.getDefault();
+    result.sort(Comparator.<Voice>comparingInt(v ->
+        v.getLocale().equals(locale) ? 0 : v.getLocale().getLanguage().equals(locale.getLanguage()) ? 1 : "en".equals(v.getLocale().getLanguage()) ? 2 : 3)
+        .thenComparing(Comparator.comparingInt(Voice::getQuality).reversed())
+        .thenComparingInt(Voice::getLatency).thenComparing(Voice::getName));
+    return result;
+  }
+
+  private Voice offlineVoice() { return offlineVoice(""); }
+
+  private Voice offlineVoice(String preferred) {
+    List<Voice> options = installedVoices();
+    if (!preferred.isEmpty())
+      for (Voice voice : options) if (preferred.equals(voice.getName())) return voice;
+    String language = Locale.getDefault().getLanguage();
+    for (Voice voice : options) if (language.equals(voice.getLocale().getLanguage())) return voice;
+    for (Voice voice : options) if ("en".equals(voice.getLocale().getLanguage())) return voice;
+    return options.isEmpty() ? null : options.get(0);
+  }
+
+  @PluginMethod
+  public void offlineVoices(PluginCall call) {
+    getActivity().runOnUiThread(() -> {
+      JSArray voices = new JSArray();
+      for (Voice voice : installedVoices()) {
+        if (voices.length() >= 60) break;
+        voices.put(new JSObject().put("id", voice.getName())
+            .put("locale", voice.getLocale().toLanguageTag()).put("quality", voice.getQuality()));
+      }
+      call.resolve(new JSObject().put("voices", voices));
+    });
   }
 
   private void emit(String state, String text, String error) {
@@ -494,7 +526,7 @@ public class AtlasLocalAIPlugin extends Plugin {
               }
               stopInternal();
               voiceRequestId = call.getString("requestId", "");
-              Voice voice = offlineVoice();
+              Voice voice = offlineVoice(call.getString("voiceId", ""));
               if (voice == null) {
                 call.reject(
                     "No offline voice is installed for the device language. Online speech is"
@@ -516,6 +548,18 @@ public class AtlasLocalAIPlugin extends Plugin {
                 call.reject("Offline voice unavailable.");
                 return;
               }
+              // Bounded, engine-independent prosody hints; never choose a network voice.
+              float pitch = 1.0f, rate = 1.0f;
+              switch (call.getString("delivery", "neutral")) {
+                case "warm": pitch = 1.06f; rate = 0.94f; break;
+                case "calm": pitch = 0.98f; rate = 0.88f; break;
+                case "playful": pitch = 1.09f; rate = 1.03f; break;
+                case "excited": pitch = 1.12f; rate = 1.08f; break;
+                default: break;
+              }
+              // Reset both properties per utterance, including neutral.
+              tts.setPitch(pitch);
+              tts.setSpeechRate(rate);
               activeUtterance = java.util.UUID.randomUUID().toString();
               if (tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, activeUtterance)
                   == TextToSpeech.ERROR) {

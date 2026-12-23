@@ -66,3 +66,25 @@ test("story photo selection rejects revoked grants, excludes nonphotos and dupli
  assert.throws(()=>selectStoryPhotos([other],"target",[photo]),/already assigned/);
  assert.throws(()=>selectStoryPhotos([],"target",[{...photo,persistent:false}]),/keep access/);
 });
+
+test("adaptive questions respond to answers rather than a fixed sequence and retain old question associations",async()=>{
+ const {adaptiveStoryQuestion,prepareStory,storyQuestion,usableFollowUp,followUpPrompt}=await import("../../src/lib/vault/trip-lifecycle");
+ const draft={...newStory("Example"),answers:["We hiked a mountain trail","","",""]};
+ assert.match(adaptiveStoryQuestion(draft),/trail/);
+ const food={...draft,answers:["We found a cafe and ate dinner","","",""]};
+ assert.match(adaptiveStoryQuestion(food),/dish|food/);
+ const next=adaptiveStoryQuestion(draft);
+ const updated={...draft,question:1,questions:[storyQuestion(draft,0),next],answers:[draft.answers[0],"A sunrise at the top","",""]};
+ assert.notEqual(adaptiveStoryQuestion(updated),next);
+ const old=prepareStory({...updated,questions:undefined});
+ assert.equal(storyQuestion(old,1),"Which places did you actually visit?");
+ assert.match(storyPrompt(updated),new RegExp(next.replace(/[?]/g,"\\?")));
+ assert.match(followUpPrompt(updated,"Example",["One"]),/A sunrise at the top/);
+ assert.equal(usableFollowUp("What made the sunrise memorable?",updated),"What made the sunrise memorable?");
+ for(const output of [next,"What is your account number?","What did you see? Where did you go?","<script>What did you see?</script>",""])assert.equal(usableFollowUp(output,updated),null);
+});
+test("six longer answers fit the private draft limit without dropping entire answers",()=>{
+ const draft={...newStory("Trip"),questions:Array.from({length:6},(_,i)=>`Question ${i}?`),answers:Array.from({length:6},(_,i)=>`Unique answer ${i} `+"x".repeat(430)),question:5};
+ const prompt=storyPrompt(draft);assert.ok(prompt.length<=2000);
+ for(let i=0;i<6;i++)assert.match(prompt,new RegExp(`Unique answer ${i}`));
+});

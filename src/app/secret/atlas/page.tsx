@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Capacitor, type PluginListenerHandle } from "@capacitor/core";
 import { App } from "@capacitor/app";
+import {speakFree} from "@/lib/atlas-ai/free-voice";
 import { VoiceSession } from "@/lib/atlas-ai/voice-session";
 import ModelManager from "@/components/secret/ModelManager";
 import { useMusicPlayer } from "@/lib/music/MusicPlayerContext";
@@ -457,7 +458,7 @@ function AtlasContent() {
         voice.speech
       ) {
         playerRef.current.pause();
-        await AtlasNative.speak({ text: output.slice(0, 4000) }).catch((e) =>
+        await speakFree(output).catch((e) =>
           setError(errorText(e)),
         );
       }
@@ -520,7 +521,7 @@ function AtlasContent() {
         "Offline voice is available only in a supported Android build.",
       );
     playerRef.current.pause(); // Explicitly interrupt Music; never resume it unexpectedly.
-    if (speakText) await AtlasNative.speak({ text: speakText.slice(0, 4000) });
+    if (speakText) await speakFree(speakText);
     else await AtlasNative.listen({ requestId: voiceSession.current.begin() });
   }
   function actionInput() {

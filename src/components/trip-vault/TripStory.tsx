@@ -3,22 +3,23 @@ import {useEffect,useRef,useState} from "react";
 import {Capacitor,type PluginListenerHandle} from "@capacitor/core";
 import {ArrowRight,Camera,Check,ImagePlus,Mic,Plus,Sparkles,Volume2,X,ArrowLeft} from "lucide-react";
 import type {TripRecord} from "@/lib/vault/types";
-import {localStory,newStory,storyPrompt,storyQuestions,type TripStoryDraft} from "@/lib/vault/trip-lifecycle";
+import {localStory,newStory,storyPrompt,storyQuestion,prepareStory,adaptiveStoryQuestion,followUpPrompt,usableFollowUp,MAX_STORY_QUESTIONS,type TripStoryDraft} from "@/lib/vault/trip-lifecycle";
 import {getTrip,patchTripFields} from "@/lib/vault/storage";
 import {notifyVaultChange} from "@/lib/vault/useTripVault";
 import {addTripPlace,addPlaceFiles,editTripPlaces,selectStoryPhotos} from "@/lib/studio/trip-places";
 import {R2,nativeR2Available,systemAction} from "@/lib/r2/native";
+import {speakFree} from "@/lib/atlas-ai/free-voice";
 import {AtlasNative,deviceIsLocked,generateLocal,requireNativeTrust,runtimeStatus} from "@/lib/atlas-ai/native";
 import {useMusicPlayer} from "@/lib/music/MusicPlayerContext";
 import TripWebsitePublisher from "./TripWebsitePublisher";
 
 export default function TripStory({trip}:{trip:TripRecord}){
- const [draft,setDraft]=useState<TripStoryDraft>(()=>trip.storyDraft||newStory(trip.title));
+ const [draft,setDraft]=useState<TripStoryDraft>(()=>prepareStory(trip.storyDraft||newStory(trip.title)));
  const [name,setName]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState(""),[previews,setPreviews]=useState<Record<string,string>>({}),[voice,setVoice]=useState({recognition:false,speech:false}),[listening,setListening]=useState(false),[speaking,setSpeaking]=useState(false),[dirty,setDirty]=useState(false);
  const player=useMusicPlayer(),alive=useRef(true),request=useRef(""),ownedVoice=useRef(false),abort=useRef<AbortController|null>(null),busyRef=useRef(false),voiceStarting=useRef(false);
  const native=Capacitor.isNativePlatform(),files=(trip.websitePlaces||[]).flatMap(p=>p.files);
  const fileIds=files.map(f=>f.id).join("|");
- const question=storyQuestions[draft.question]||storyQuestions[0];
+ const question=storyQuestion(draft),lastQuestion=Math.max(3,(draft.questions?.length||0)-1);
  useEffect(()=>{
   alive.current=true;
   let active=true;
@@ -59,6 +60,36 @@ export default function TripStory({trip}:{trip:TripRecord}){
   await patchTripFields(trip.id,{storyDraft:next});notifyVaultChange();if(alive.current){setDraft(next);setDirty(false);}
  }
  async function go(next:TripStoryDraft){await stopVoice();await persist(next);}
+ async function advance(skip=false,extend=false){
+  await stopVoice();
+  const next:TripStoryDraft={...draft,answers:draft.answers.map((a,i)=>skip&&i===draft.question?"":a)};
+  if((!extend&&draft.question>=lastQuestion)||draft.question>=MAX_STORY_QUESTIONS-1){
+   await go({...next,stage:"review",description:localStory(next.answers)});return;
+  }
+  const index=draft.question+1,questions=[...(next.questions||[])],places=(trip.websitePlaces||[]).map(p=>p.name);
+  if(!questions[index]){
+   let chosen=adaptiveStoryQuestion(next,places);
+   if(next.adaptiveAI&&native&&!skip){
+    const controller=new AbortController();abort.current=controller;
+    const deadline=setTimeout(()=>controller.abort(),8000);
+    try{
+     const status=await runtimeStatus();
+     if(status.available&&!status.busy&&!controller.signal.aborted){
+      await requireNativeTrust();if(!await deviceIsLocked()&&!document.hidden&&!controller.signal.aborted){
+       let output="";
+       await generateLocal(followUpPrompt(next,trip.destination,places),controller.signal,token=>{if(output.length<400)output+=token;});
+       if(!controller.signal.aborted)chosen=usableFollowUp(output,next)||chosen;
+      }
+     }
+    }catch{/* An unavailable or slow local model must not block the interview. */}
+    finally{clearTimeout(deadline);if(abort.current===controller)abort.current=null;}
+   }
+   questions[index]=chosen;
+  }
+  if(!alive.current||document.hidden)return;
+  while(next.answers.length<=index)next.answers.push("");
+  await go({...next,questions,question:index,stage:"interview"});
+ }
  async function select(placeId:string,documents=false){
   await run(async()=>{
    const result=await systemAction(()=>R2.pickMedia({picker:documents?"image-documents":"images"}));
@@ -82,7 +113,7 @@ export default function TripStory({trip}:{trip:TripRecord}){
  }
  async function readQuestion(){
   if(voiceStarting.current||listening||speaking)return;voiceStarting.current=true;
-  try{await requireNativeTrust();if(await deviceIsLocked())throw Error("Unlock Atlas first.");if(!alive.current||document.hidden)return;await stopVoice();if(!alive.current||document.hidden)return;player.pause();request.current=crypto.randomUUID();ownedVoice.current=true;setSpeaking(true);await AtlasNative.speak({text:question,requestId:request.current});}catch{await stopVoice();setError("Offline speech unavailable. Read the question on screen.");}finally{voiceStarting.current=false;}
+  try{await requireNativeTrust();if(await deviceIsLocked())throw Error("Unlock Atlas first.");if(!alive.current||document.hidden)return;await stopVoice();if(!alive.current||document.hidden)return;player.pause();request.current=crypto.randomUUID();ownedVoice.current=true;setSpeaking(true);await speakFree(question,request.current,undefined,"warm");}catch{await stopVoice();setError("Offline speech unavailable. Read the question on screen.");}finally{voiceStarting.current=false;}
  }
  async function polish(){
   if(!draft.answers.some(a=>a.trim()))throw Error("Answer at least one question first.");
@@ -108,7 +139,7 @@ export default function TripStory({trip}:{trip:TripRecord}){
  const count=(trip.websitePlaces||[]).reduce((n,p)=>n+p.files.length+p.publishedMedia.length,0);
  const photoList=(trip.websitePlaces||[]).flatMap(p=>[...p.files.map(f=>({id:f.id,url:previews[f.id]})),...p.publishedMedia.filter(f=>f.mimeType.startsWith("image/")).map(f=>({id:f.id,url:f.thumbnailUrl||f.url}))]).slice(0,4);
  return <section className="at-story at-glass">
-  <span className="at-step">{draft.stage==="photos"?"Photos & places":draft.stage==="interview"?`Question ${draft.question+1} of ${storyQuestions.length}`:"Review your draft"}</span>
+  <span className="at-step">{draft.stage==="photos"?"Photos & places":draft.stage==="interview"?`Question ${draft.question+1}`:"Review your draft"}</span>
   <h1>{draft.stage==="photos"?"Tell your story.":draft.stage==="interview"?<>Let’s <mark>talk.</mark></>:<>Ready to <mark>publish?</mark></>}</h1>
   {draft.stage==="photos"?<>
    <p>Select photos from your phone and group them by the places you visited. Nothing uploads yet.</p>
@@ -121,9 +152,12 @@ export default function TripStory({trip}:{trip:TripRecord}){
    <button className="at-primary" disabled={busy} onClick={()=>void run(()=>go({...draft,stage:"interview"}))}>{count?"Continue to interview":"Continue without photos"}<ArrowRight size={19}/></button><button className="at-secondary" disabled={busy} onClick={()=>void run(()=>go({...draft,stage:"review",description:draft.description||localStory(draft.answers)}))}>Skip interview · review directly <ArrowRight size={18}/></button>
   </>:draft.stage==="interview"?<>
    {!!photoList.length&&<div className="at-photos">{photoList.map(p=><div className="at-photo-tile" key={p.id}>{p.url?<img src={p.url} alt="Selected trip photo"/>:<Camera size={24}/>}</div>)}</div>}
-   <div className="at-voice-card"><h2>{question}</h2><div className="at-wave" data-active={listening} aria-hidden="true">{[10,17,25,14,31,20,34,22,12,28,17,11].map((height,i)=><i key={i} style={{height,animationDelay:`${i*67}ms`}}/>)}</div><div className="at-voice-actions">{voice.speech&&<button aria-label="Read question aloud" disabled={busy||listening||speaking} onClick={()=>void readQuestion()}><Volume2 size={22}/></button>}{voice.recognition&&<button className="at-mic" aria-label={listening?"Stop microphone":"Dictate answer"} aria-pressed={listening} disabled={busy||speaking} onClick={()=>void dictate()}><Mic size={26}/></button>}<button disabled={busy} onClick={()=>void run(async()=>{const next={...draft,answers:draft.answers.map((a,i)=>i===draft.question?"":a)};await go(draft.question===storyQuestions.length-1?{...next,stage:"review",description:localStory(next.answers)}:{...next,question:next.question+1});})}>Skip</button></div><p>{listening?"Listening on device…":speaking?"Reading question…":!voice.recognition?"Offline microphone unavailable. Type an answer or skip.":"Answer in your own words. You can skip any question."}</p></div>
+   <div className="at-voice-card"><h2>{question}</h2><div className="at-wave" data-active={listening} aria-hidden="true">{[10,17,25,14,31,20,34,22,12,28,17,11].map((height,i)=><i key={i} style={{height,animationDelay:`${i*67}ms`}}/>)}</div><div className="at-voice-actions">{voice.speech&&<button aria-label="Read question aloud" disabled={busy||listening||speaking} onClick={()=>void readQuestion()}><Volume2 size={22}/></button>}{voice.recognition&&<button className="at-mic" aria-label={listening?"Stop microphone":"Dictate answer"} aria-pressed={listening} disabled={busy||speaking} onClick={()=>void dictate()}><Mic size={26}/></button>}<button disabled={busy} onClick={()=>void run(()=>advance(true))}>Skip</button></div><p>{listening?"Listening on device…":speaking?"Reading question…":!voice.recognition?"Offline microphone unavailable. Type an answer or skip.":"Answer in your own words. You can skip any question."}</p></div>
    <div className="at-form"><label>Your answer<textarea className="at-interview-text" disabled={busy||listening} maxLength={450} value={draft.answers[draft.question]||""} onChange={e=>change({answers:draft.answers.map((a,i)=>i===draft.question?e.target.value:a)})}/></label></div>
-   <button className="at-primary" disabled={busy||listening} onClick={()=>void run(()=>go(draft.question===storyQuestions.length-1?{...draft,stage:"review",description:localStory(draft.answers)}:{...draft,question:draft.question+1}))}>{draft.question===storyQuestions.length-1?"Create draft":"Next question"}<ArrowRight size={18}/></button>
+   <button className="at-primary" disabled={busy||listening} onClick={()=>void run(()=>advance())}>{draft.question>=lastQuestion?"Create draft":"Next question"}<ArrowRight size={18}/></button>
+   {native&&<label className="at-inline-option"><input type="checkbox" checked={!!draft.adaptiveAI} disabled={busy||listening||speaking} onChange={e=>change({adaptiveAI:e.target.checked})}/> Let installed on-device AI generate follow-ups</label>}
+   {draft.question>=lastQuestion&&draft.question<MAX_STORY_QUESTIONS-1&&<button className="at-secondary" disabled={busy||listening} onClick={()=>void run(()=>advance(false,true))}>Ask another question</button>}
+   <button className="at-link" disabled={busy||listening} onClick={()=>void run(()=>go({...draft,stage:"review",description:localStory(draft.answers)}))}>Finish interview</button>
    <button className="at-link" disabled={busy} onClick={()=>void run(()=>go(draft.question===0?{...draft,stage:"photos"}:{...draft,question:draft.question-1}))}><ArrowLeft size={16}/> Back</button>
   </>:<>
    <div className="at-story-preview">{(photoList.find(p=>p.url)?.url||trip.coverImage)&&<img src={photoList.find(p=>p.url)?.url||trip.coverImage} alt="Draft cover preview"/>}<div className="at-card-overlay"/><h2>{draft.title||trip.title}</h2></div>
