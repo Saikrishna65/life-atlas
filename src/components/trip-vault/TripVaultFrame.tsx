@@ -1,11 +1,23 @@
 "use client";
-import {type ReactNode} from 'react';
-import Link from 'next/link';
-import {usePathname} from 'next/navigation';
-import {ArrowLeft,Compass,Map,Ticket,Wallet,CheckSquare,Images,SlidersHorizontal,House} from 'lucide-react';
-import {useTripVault} from '@/lib/vault/useTripVault';
-import './trip-vault.css';
-import {LiveExpeditionProvider} from '@/lib/vault/useLiveExpedition';
-export const tripTabs=[{key:'plan',label:'Plan',Icon:Map},{key:'bookings',label:'Bookings',Icon:Ticket},{key:'money',label:'Money',Icon:Wallet},{key:'checklist',label:'Checklist',Icon:CheckSquare},{key:'memories',label:'Memories',Icon:Images}];
-export default function TripVaultFrame({children}:{children:ReactNode}){const path=usePathname();if(!path.startsWith('/secret/vault'))return children;return <TripFrame path={path}>{children}</TripFrame>;}
-function TripFrame({children,path}:{children:ReactNode;path:string}){const {trips}=useTripVault();const match=path.match(/^\/secret\/vault\/([^/]+)(?:\/([^/]+))?/),id=match&&match[1]!=='new'?decodeURIComponent(match[1]):null,part=match?.[2]||'',trip=trips.find(t=>t.id===id);const active=['itinerary','routes','food','assistant'].includes(part)?'plan':['packing','reminders'].includes(part)?'checklist':part==='budget'?'money':part==='documents'?'bookings':part;const legacy=!!part&&!['plan','checklist','money','memories'].includes(part);return <div className="trip-voyage tv-discover" data-trip-vault><header className="tv-appbar"><Link className="tv-round" aria-label={id?'Back to my trips':'Back to Atlas'} href={id?'/secret/vault':'/secret'}><ArrowLeft size={19}/></Link><Link className="tv-brand" href="/secret/vault"><Compass size={19}/><span>{trip?.destination||'ATLAS TRIPS'}<small>{id?'YOUR JOURNEY, TOGETHER':'A LITTLE FURTHER'}</small></span></Link><Link className="tv-round" aria-label={id?'Trip overview':'Control center'} href={id?`/secret/vault/${id}`:'/secret/control-room'}>{id?<House size={18}/>:<SlidersHorizontal size={18}/>}</Link></header><main className={legacy?'tv-screen tv-legacy':'tv-screen'}>{id?<LiveExpeditionProvider key={id} tripId={id}>{children}</LiveExpeditionProvider>:children}</main>{id&&<nav className="tv-bottom-nav" aria-label="Trip sections">{tripTabs.map(({key,label,Icon})=><Link aria-current={active===key?'page':undefined} key={key} href={`/secret/vault/${id}/${key}`}><Icon size={19}/><span>{label}</span></Link>)}</nav>}</div>;}
+import type {ReactNode,CSSProperties} from "react";
+import Link from "next/link";
+import {usePathname} from "next/navigation";
+import {ArrowLeft,Mountain,Music,Sparkles,Settings,House,Map,Ticket,Wallet,CheckSquare,Images} from "lucide-react";
+import "./trip-vault.css";
+import "./atlas-trips.css";
+import {LiveExpeditionProvider} from "@/lib/vault/useLiveExpedition";
+export const tripTabs=[{key:"plan",label:"Plan",Icon:Map},{key:"bookings",label:"Bookings",Icon:Ticket},{key:"money",label:"Money",Icon:Wallet},{key:"checklist",label:"Checklist",Icon:CheckSquare},{key:"memories",label:"Memories",Icon:Images}];
+export default function TripVaultFrame({children}:{children:ReactNode}){
+ const path=usePathname(),match=path.match(/^\/secret\/vault\/([^/]+)(?:\/([^/]+))?/),id=match&&match[1]!=="new"?decodeURIComponent(match[1]):null,part=match?.[2]||"",home=path==="/secret/vault"||path==="/secret/vault/";
+ const modern=!part;
+ if(!path.startsWith("/secret/vault"))return children;
+ return <div className={`trip-voyage tv-discover ${modern?"at-immersive":"at-legacy"}`} data-trip-vault>
+  {modern&&<div className="at-backdrop" aria-hidden="true" style={{"--at-backdrop-photo": "url(/images/world/mountains.webp)"} as CSSProperties}/>}
+  <header className="at-appbar tv-appbar">
+   {home?<Link className="at-brand" href="/secret"><Mountain size={28}/><span>Atlas</span></Link>:<Link className="at-circle" aria-label="Back to trips" href={id&&part?`/secret/vault/${id}`:"/secret/vault"}><ArrowLeft size={21}/></Link>}
+   <Link className="at-circle" aria-label={id&&part?"Trip overview":"Settings"} href={id&&part?`/secret/vault/${id}`:"/secret/control-room"}>{id&&part?<House size={20}/>:<Settings size={20}/>}</Link>
+  </header>
+  <main className={modern?"at-screen":"tv-screen tv-legacy"}>{id?<LiveExpeditionProvider key={id} tripId={id}>{children}</LiveExpeditionProvider>:children}</main>
+  {home&&<nav className="at-nav" aria-label="Atlas navigation"><Link aria-current="page" href="/secret/vault"><Mountain size={20}/> Trips</Link><Link href="/secret/music"><Music size={20}/> Music</Link><Link href="/secret/atlas"><Sparkles size={20}/> Atlas AI</Link></nav>}
+ </div>;
+}

@@ -3,6 +3,7 @@
  * Zero-dependency, offline-first local persistence supporting all 10 object stores.
  */
 
+import {isControlRestoreActive} from "../control-room/maintenance";
 import {
   VaultStoreName,
   VaultStoreMap,
@@ -1004,12 +1005,13 @@ export async function getLiveExpedition(tripId: ID): Promise<LiveExpeditionSessi
 }
 
 /** Read and patch in a single transaction so tracking and publishing cannot overwrite each other. */
-export async function patchTripFields(tripId:ID,fields:Partial<Pick<TripRecord,"liveExpedition"|"publishedSlug"|"publishedAt"|"websitePlaces"|"websiteLocation"|"websiteHeroMediaId"|"websitePublishedMediaIds">>):Promise<TripRecord>{
+export async function patchTripFields(tripId:ID,fields:Partial<Pick<TripRecord,"liveExpedition"|"publishedSlug"|"publishedAt"|"websitePlaces"|"websiteLocation"|"websiteHeroMediaId"|"websitePublishedMediaIds"|"storyDraft"|"status"|"completedAt">>,expectedUpdatedAt?:string):Promise<TripRecord>{
+  if(isControlRestoreActive())throw Error("Wait for the cloud restore to finish.");
   const db=await getVaultDB();
   return new Promise((resolve,reject)=>{
     const transaction=db.transaction("trips","readwrite"),store=transaction.objectStore("trips");let result:TripRecord;
     const request=store.get(tripId);
-    request.onsuccess=()=>{if(!request.result){transaction.abort();return;}result={...request.result,...fields,updatedAt:new Date().toISOString()};store.put(result);};
+    request.onsuccess=()=>{if(!request.result||(expectedUpdatedAt&&request.result.updatedAt!==expectedUpdatedAt)){transaction.abort();return;}result={...request.result,...fields,updatedAt:new Date().toISOString()};store.put(result);};
     transaction.oncomplete=()=>resolve(result);transaction.onabort=()=>reject(new VaultStorageError("Trip could not be updated; existing data is unchanged.","TRANSACTION_FAILED"));transaction.onerror=()=>reject(transaction.error);
   });
 }

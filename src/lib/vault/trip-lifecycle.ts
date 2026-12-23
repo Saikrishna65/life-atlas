@@ -1,0 +1,37 @@
+import type { TripRecord } from "./types";
+import { scheduleFields, tripScheduleInput } from "./tripSchedule";
+
+export type TripShelf = "Saved" | "Upcoming" | "Memories";
+export function tripShelf(trip: Pick<TripRecord, "status" | "startDate">): TripShelf {
+  if (trip.status === "COMPLETED" || trip.status === "ARCHIVED") return "Memories";
+  return trip.startDate || trip.status === "ACTIVE" ? "Upcoming" : "Saved";
+}
+export function tripDates(trip: TripRecord, start: string, end: string) {
+  if (!start || !end) throw Error("Choose both travel dates.");
+  if (trip.status === "COMPLETED" || trip.status === "ARCHIVED") throw Error("Use trip details to edit a completed journey.");
+  if (trip.finance?.confirmation === "going") throw Error("Review the timing in travel payment settings first.");
+  return { ...scheduleFields({ ...tripScheduleInput(trip), start, end }), status: trip.status === "ACTIVE" ? "ACTIVE" as const : "PLANNING" as const };
+}
+export const storyQuestions = [
+  "What made this trip special?",
+  "Which places did you actually visit?",
+  "Any little moment you want to remember?",
+  "What would you like someone reading your story to know?",
+] as const;
+export interface TripStoryDraft {
+  answers: string[];
+  title: string;
+  description: string;
+  stage: "photos" | "interview" | "review";
+  question: number;
+}
+export function newStory(title: string): TripStoryDraft {
+  return { answers: storyQuestions.map(() => ""), title: title.slice(0,140), description: "", stage: "photos", question: 0 };
+}
+/** An honest local draft: use only supplied words, never synthesize visits, dates or feelings. */
+export function localStory(answers: string[]): string {
+  return answers.map(a => a.trim()).filter(Boolean).join("\n\n").slice(0,2000);
+}
+export function storyPrompt(draft: TripStoryDraft): string {
+  return ("Write a first-person travel journal using only the following answers. Return the journal text only. Do not add facts, dates or locations.\n" + draft.answers.map((a,i)=>a.trim()?storyQuestions[i]+": "+a.trim():"").filter(Boolean).join("\n")).slice(0,2000);
+}

@@ -1,0 +1,141 @@
+"use client";
+import {useEffect,useRef,useState} from "react";
+import {Capacitor,type PluginListenerHandle} from "@capacitor/core";
+import {ArrowRight,Camera,Check,ImagePlus,Mic,Plus,Sparkles,Volume2,X,ArrowLeft} from "lucide-react";
+import type {TripRecord} from "@/lib/vault/types";
+import {localStory,newStory,storyPrompt,storyQuestions,type TripStoryDraft} from "@/lib/vault/trip-lifecycle";
+import {getTrip,patchTripFields} from "@/lib/vault/storage";
+import {notifyVaultChange} from "@/lib/vault/useTripVault";
+import {addTripPlace,addPlaceFiles,editTripPlaces} from "@/lib/studio/trip-places";
+import {R2,nativeR2Available,systemAction} from "@/lib/r2/native";
+import {AtlasNative,deviceIsLocked,generateLocal,requireNativeTrust,runtimeStatus} from "@/lib/atlas-ai/native";
+import {useMusicPlayer} from "@/lib/music/MusicPlayerContext";
+import TripWebsitePublisher from "./TripWebsitePublisher";
+
+export default function TripStory({trip}:{trip:TripRecord}){
+ const [draft,setDraft]=useState<TripStoryDraft>(()=>trip.storyDraft||newStory(trip.title));
+ const [name,setName]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState(""),[previews,setPreviews]=useState<Record<string,string>>({}),[voice,setVoice]=useState({recognition:false,speech:false}),[listening,setListening]=useState(false),[dirty,setDirty]=useState(false);
+ const player=useMusicPlayer(),alive=useRef(true),request=useRef(""),ownedVoice=useRef(false),abort=useRef<AbortController|null>(null),busyRef=useRef(false);
+ const native=Capacitor.isNativePlatform(),files=(trip.websitePlaces||[]).flatMap(p=>p.files);
+ const fileIds=files.map(f=>f.id).join("|");
+ const question=storyQuestions[draft.question]||storyQuestions[0];
+ useEffect(()=>{
+  alive.current=true;
+  let active=true;
+  let listener:PluginListenerHandle|undefined;
+  if(Capacitor.isPluginAvailable("AtlasLocalAI")){
+   void AtlasNative.voiceStatus().then(v=>{if(active)setVoice(v);}).catch(()=>{});
+   void AtlasNative.addListener("voice",e=>{
+    if(!active||!alive.current||!ownedVoice.current||e.requestId!==request.current||!request.current)return;
+    if(e.state==="idle"||e.state==="error"){request.current="";ownedVoice.current=false;setListening(false);}
+    if(e.text&&document.visibilityState==="visible"){
+     const text=e.text.slice(0,450);
+     setDraft(d=>({...d,answers:d.answers.map((a,i)=>i===d.question?text:a)}));setDirty(true);
+    }
+    if(e.error)setError("On-device speech unavailable. Type your answer instead.");
+   }).then(h=>{if(active)listener=h;else void h.remove();}).catch(()=>{});
+  }
+  const stop=()=>{request.current="";if(ownedVoice.current){ownedVoice.current=false;void AtlasNative.stopVoice().catch(()=>{});}abort.current?.abort();if(alive.current)setListening(false);};
+  const hidden=()=>{if(document.hidden)stop();};
+  window.addEventListener("pagehide",stop);document.addEventListener("visibilitychange",hidden);
+  return()=>{active=false;alive.current=false;stop();window.removeEventListener("pagehide",stop);document.removeEventListener("visibilitychange",hidden);void listener?.remove();};
+ },[]);
+ useEffect(()=>{
+  let active=true;
+  if(nativeR2Available())void (async()=>{
+   const ids=fileIds.split("|").filter(Boolean).slice(0,250);
+   // Four bounded thumbnail requests at a time, never original file bytes.
+   for(let i=0;i<ids.length&&active;i+=4)await Promise.all(ids.slice(i,i+4).map(async id=>{try{const p=await R2.getSelectionPreview({id});if(active)setPreviews(prev=>prev[id]?prev:{...prev,[id]:p.thumbnail});}catch{ /* missing preview is not a lost selection */ }}));
+  })();
+  return()=>{active=false;};
+ },[fileIds]);
+ async function run(task:()=>Promise<void>){
+  if(busyRef.current)return;busyRef.current=true;setBusy(true);setError("");setNotice("");
+  try{await task();}catch(e){if(alive.current)setError(e instanceof Error?e.message:"Could not finish this step. Your saved data is unchanged.");}finally{busyRef.current=false;if(alive.current)setBusy(false);}
+ }
+ async function stopVoice(){
+  request.current="";if(ownedVoice.current){ownedVoice.current=false;await AtlasNative.stopVoice().catch(()=>{});}setListening(false);
+ }
+ async function persist(next:TripStoryDraft){
+  await patchTripFields(trip.id,{storyDraft:next});notifyVaultChange();if(alive.current){setDraft(next);setDirty(false);}
+ }
+ async function go(next:TripStoryDraft){await stopVoice();await persist(next);}
+ async function select(placeId:string){
+  await run(async()=>{
+   const result=await systemAction(()=>R2.pickMedia({picker:"photos"}));
+   const images=result.files.filter(f=>f.mimeType.startsWith("image/"));
+   if(!images.length)return;
+   const current=await getTrip(trip.id);if(!current)throw Error("Trip not found.");
+   // Don't assign the same selected file to two places.
+   const other=new Set((current.websitePlaces||[]).filter(p=>p.id!==placeId).flatMap(p=>p.files.map(f=>f.id)));
+   const unique=images.filter(f=>!other.has(f.id));if(!unique.length)throw Error("These photos are already assigned to another place.");await addPlaceFiles(trip.id,placeId,unique);
+  });
+ }
+ async function dictate(){
+  if(listening){await stopVoice();return;}
+  try{
+   if(!voice.recognition)throw Error("Offline microphone isn't available. Type your answer instead.");
+   await requireNativeTrust();if(await deviceIsLocked())throw Error("Unlock Atlas to use the microphone.");
+   if(!alive.current||document.hidden)return;
+   player.pause();await stopVoice();
+   request.current=crypto.randomUUID();ownedVoice.current=true;setListening(true);
+   await AtlasNative.listen({requestId:request.current});
+  }catch(e){await stopVoice();setError(e instanceof Error?e.message:"Could not start offline microphone.");}
+ }
+ async function readQuestion(){
+  try{await requireNativeTrust();if(await deviceIsLocked())throw Error("Unlock Atlas first.");if(!alive.current||document.hidden)return;await stopVoice();player.pause();ownedVoice.current=true;await AtlasNative.speak({text:question});}catch{await stopVoice();setError("Offline speech unavailable. Read the question on screen.");}
+ }
+ async function polish(){
+  if(!draft.answers.some(a=>a.trim()))throw Error("Answer at least one question first.");
+  await stopVoice();const controller=new AbortController();abort.current=controller;
+  try{
+   let result="";
+   if(native){
+    const runtime=await runtimeStatus();if(!runtime.available)throw Error("No on-device model is ready. Your offline draft is available; finish it manually or install a local model in Intelligence Lab.");
+    await requireNativeTrust();if(await deviceIsLocked())throw Error("Unlock Atlas first.");
+    await generateLocal(storyPrompt(draft),controller.signal,token=>{if(result.length<8000)result+=token;});
+   }else{
+    if(!confirm("Send only these interview answers to your account’s configured CompactifAI provider for a paid private draft? No photos, other trip records or account details are included."))return;
+    const response=await fetch("/api/account/ai",{method:"POST",headers:{"Content-Type":"application/json","X-Atlas-Account":"1"},body:JSON.stringify({task:"travel-story",consent:"compactifai-v1",text:storyPrompt(draft)}),signal:controller.signal});
+    if(!response.ok)throw Error("Account AI is unavailable. Keep the offline draft or sign in to your account.");
+    const data=await response.json();if(data.provider!=="carina"||typeof data.answer!=="string")throw Error("No private draft returned.");result=data.answer;
+   }
+   if(controller.signal.aborted||!alive.current||document.hidden)return;
+   if(!result.trim())throw Error("No draft returned.");
+   await persist({...draft,description:result.trim().slice(0,2000),stage:"review"});setNotice("AI draft ready. Check all facts before publishing.");
+  }finally{if(abort.current===controller)abort.current=null;}
+ }
+ function change(next:Partial<TripStoryDraft>){setDraft(d=>({...d,...next}));setDirty(true);}
+ const count=(trip.websitePlaces||[]).reduce((n,p)=>n+p.files.length+p.publishedMedia.length,0);
+ const photoList=(trip.websitePlaces||[]).flatMap(p=>[...p.files.map(f=>({id:f.id,url:previews[f.id]})),...p.publishedMedia.filter(f=>f.mimeType.startsWith("image/")).map(f=>({id:f.id,url:f.thumbnailUrl||f.url}))]).slice(0,4);
+ return <section className="at-story at-glass">
+  <span className="at-step">{draft.stage==="photos"?"Photos & places":draft.stage==="interview"?`Question ${draft.question+1} of ${storyQuestions.length}`:"Review your draft"}</span>
+  <h1>{draft.stage==="photos"?"Tell your story.":draft.stage==="interview"?<>Let’s <mark>talk.</mark></>:<>Ready to <mark>publish?</mark></>}</h1>
+  {draft.stage==="photos"?<>
+   <p>Select photos from your phone and group them by the places you visited. Nothing uploads yet.</p>
+   <form className="at-form" onSubmit={e=>{e.preventDefault();void run(async()=>{await addTripPlace(trip.id,name);setName("");});}}><label>Place name<input value={name} required maxLength={54} onChange={e=>setName(e.target.value)} placeholder="e.g. A village or viewpoint" disabled={busy}/></label><button className="at-secondary" disabled={busy||!name.trim()}><Plus size={18}/> Add place</button></form>
+   {(trip.websitePlaces||[]).map(p=><section key={p.id}><div className="at-place-name"><strong>{p.name}</strong><span>{p.files.length+p.publishedMedia.length} selected</span></div><div className="at-photos">{p.files.map(f=><div className="at-photo-tile" key={f.id}>{previews[f.id]?<img src={previews[f.id]} alt={f.name}/>:<Camera size={25}/>}<button aria-label={`Remove ${f.name}`} disabled={busy||!!p.transferIds[f.id]} onClick={()=>void run(async()=>{await editTripPlaces(trip.id,groups=>groups.map(g=>g.id===p.id?{...g,files:g.files.filter(item=>item.id!==f.id)}:g));})}><X size={16}/></button></div>)}{p.publishedMedia.map(f=><div className="at-photo-tile" key={f.id}>{f.mimeType.startsWith("image/")?<img src={f.thumbnailUrl||f.url} alt="Already public"/>:<Camera size={24}/>}</div>)}</div>
+    {nativeR2Available()&&<button className="at-secondary" disabled={busy} onClick={()=>void select(p.id)}><ImagePlus size={18}/> Select photos</button>}
+    {!p.files.length&&!p.publishedMedia.length&&!Object.keys(p.transferIds).length&&<button className="at-link" disabled={busy} onClick={()=>void run(async()=>{await editTripPlaces(trip.id,groups=>groups.filter(g=>g.id!==p.id));})}>Remove empty place</button>}
+   </section>)}
+   {!nativeR2Available()&&<p>Original photo selection is available in the Android app. You can still write your draft here.</p>}
+   <button className="at-primary" disabled={busy} onClick={()=>void run(()=>go({...draft,stage:"interview"}))}>{count?"Continue to interview":"Continue without photos"}<ArrowRight size={19}/></button>
+  </>:draft.stage==="interview"?<>
+   {!!photoList.length&&<div className="at-photos">{photoList.map(p=><div className="at-photo-tile" key={p.id}>{p.url?<img src={p.url} alt="Selected trip photo"/>:<Camera size={24}/>}</div>)}</div>}
+   <div className="at-voice-card"><h2>{question}</h2><div className="at-wave" data-active={listening} aria-hidden="true">{[10,17,25,14,31,20,34,22,12,28,17,11].map((height,i)=><i key={i} style={{height,animationDelay:`${i*67}ms`}}/>)}</div><div className="at-voice-actions">{voice.speech&&<button aria-label="Read question aloud" disabled={busy||listening} onClick={()=>void readQuestion()}><Volume2 size={22}/></button>}{voice.recognition&&<button className="at-mic" aria-label={listening?"Stop microphone":"Dictate answer"} aria-pressed={listening} disabled={busy} onClick={()=>void dictate()}><Mic size={26}/></button>}<button disabled={busy} onClick={()=>void run(async()=>{const next={...draft,answers:draft.answers.map((a,i)=>i===draft.question?"":a)};await go(draft.question===storyQuestions.length-1?{...next,stage:"review",description:localStory(next.answers)}:{...next,question:next.question+1});})}>Skip</button></div><p>{listening?"Listening on device…":"Answer in your own words. You can skip any question."}</p></div>
+   <div className="at-form"><label>Your answer<textarea className="at-interview-text" disabled={busy||listening} maxLength={450} value={draft.answers[draft.question]||""} onChange={e=>change({answers:draft.answers.map((a,i)=>i===draft.question?e.target.value:a)})}/></label></div>
+   <button className="at-primary" disabled={busy||listening} onClick={()=>void run(()=>go(draft.question===storyQuestions.length-1?{...draft,stage:"review",description:localStory(draft.answers)}:{...draft,question:draft.question+1}))}>{draft.question===storyQuestions.length-1?"Create draft":"Next question"}<ArrowRight size={18}/></button>
+   <button className="at-link" disabled={busy} onClick={()=>void run(()=>go(draft.question===0?{...draft,stage:"photos"}:{...draft,question:draft.question-1}))}><ArrowLeft size={16}/> Back</button>
+  </>:<>
+   <div className="at-story-preview">{(photoList.find(p=>p.url)?.url||trip.coverImage)&&<img src={photoList.find(p=>p.url)?.url||trip.coverImage} alt="Draft cover preview"/>}<div className="at-card-overlay"/><h2>{draft.title||trip.title}</h2></div>
+   <div className="at-form"><label>Public title<input maxLength={140} value={draft.title} onChange={e=>change({title:e.target.value})}/></label><label>Story<textarea rows={6} maxLength={2000} value={draft.description} onChange={e=>change({description:e.target.value})}/></label></div>
+   <button className="at-secondary" disabled={busy||!draft.answers.some(a=>a.trim())} onClick={()=>void run(polish)}><Sparkles size={18}/>{native?"Polish with on-device AI":"Polish with private AI"}</button>
+   <button className="at-primary" disabled={busy||!draft.title.trim()} onClick={()=>void run(async()=>{await persist(draft);setNotice("Draft saved. Review publishing below.");})}><Check size={19}/> Save draft</button>
+   {!dirty&&draft.title.trim()&&trip.storyDraft?.stage==="review"&&<TripWebsitePublisher tripId={trip.id} organized/>}
+   <button className="at-link" disabled={busy} onClick={()=>void run(()=>go({...draft,stage:"photos"}))}>Edit selected photos</button><button className="at-link" disabled={busy} onClick={()=>void run(()=>go({...draft,stage:"interview",question:0}))}>Revisit interview</button>
+   <p>Private until you explicitly approve publishing. AI output is only a draft.</p>
+  </>}
+  {dirty&&draft.stage!=="photos"&&<button className="at-link" disabled={busy||listening} onClick={()=>void run(()=>persist(draft))}>Save progress</button>}
+  {notice&&<p role="status">{notice}</p>}{error&&<p className="tv-error" role="alert">{error}</p>}
+ </section>;
+}

@@ -1,0 +1,58 @@
+import {createRequire} from "node:module";
+import {createServer} from "node:http";
+import {readFile,mkdir} from "node:fs/promises";
+import path from "node:path";
+import assert from "node:assert/strict";
+const {chromium}=createRequire(import.meta.url)("playwright");
+const root=path.resolve("mobile-dist");
+const server=createServer(async(req,res)=>{
+ try{const pathname=new URL(req.url,"http://localhost").pathname;const file=path.resolve(root,"."+((pathname.startsWith("/secret")||pathname==="/")?"/index.html":pathname));if(!file.startsWith(root+"/"))throw Error("Invalid path");const types={".js":"application/javascript",".css":"text/css",".json":"application/json",".webp":"image/webp",".jpg":"image/jpeg"};res.setHeader("content-type",types[path.extname(file)]||"text/html");res.end(await readFile(file));}catch{res.statusCode=404;res.end();}
+});
+await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
+const origin=`http://127.0.0.1:${server.address().port}`;
+let browser;
+try{
+ browser=await chromium.launch({executablePath:"/usr/bin/chromium",args:["--no-sandbox"]});
+ const page=await browser.newPage({viewport:{width:390,height:844}}),errors=[];
+ page.on("pageerror",e=>errors.push(e.message));
+ let outbound=0;
+ await page.route("**/*",route=>new URL(route.request().url()).origin===origin&&!route.request().url().includes("/api/")?route.continue():(outbound++,route.fulfill({status:503,contentType:"application/json",body:'{"error":"Offline fixture"}'})));
+ await page.goto(origin+"/secret/vault");
+ await page.getByRole("heading",{name:"Where to next?"}).waitFor();
+ await page.getByRole("link",{name:"Add destination",exact:true}).click();
+ await page.getByRole("textbox",{name:"Destination"}).fill("Tirthan Valley");
+ await page.getByLabel("Choose cover photo").setInputFiles("public/images/world/valley.webp");
+ await page.getByRole("button",{name:"Save for later"}).click();
+ await page.getByRole("heading",{name:"Tirthan Valley",exact:true}).waitFor();
+ const tripUrl=page.url();
+ await page.getByLabel("Start date").fill("2027-01-01");await page.getByLabel("End date").fill("2027-01-04");
+ await page.getByRole("button",{name:"Set dates"}).click();await page.getByRole("button",{name:"Complete trip"}).waitFor();
+ await mkdir("work/qa-trip-lifecycle",{recursive:true});
+ await page.screenshot({path:"work/qa-trip-lifecycle/planned.png",fullPage:true});
+ await page.goto(origin+"/secret/vault");await page.getByRole("button",{name:"Upcoming"}).click();
+ await page.getByRole("heading",{name:"Tirthan Valley"}).waitFor();
+ await page.screenshot({path:"work/qa-trip-lifecycle/upcoming.png",fullPage:true});
+ await page.getByRole("link",{name:/Tirthan Valley/}).click();await page.getByRole("button",{name:"Complete trip"}).waitFor();
+ page.once("dialog",dialog=>dialog.accept());await page.getByRole("button",{name:"Complete trip"}).click();
+ await page.getByRole("button",{name:"Continue without photos"}).click();
+ await page.getByRole("textbox",{name:"Your answer"}).fill("The river was peaceful.");
+ await page.getByRole("button",{name:"Next question"}).click();
+ await page.getByRole("button",{name:"Skip",exact:true}).click();
+ await page.getByRole("button",{name:"Skip",exact:true}).click();
+ await page.getByRole("button",{name:"Skip",exact:true}).click();
+ await page.getByRole("button",{name:"Save draft"}).waitFor();
+ assert.equal(await page.getByRole("textbox",{name:"Story",exact:true}).inputValue(),"The river was peaceful.");
+ await page.getByRole("textbox",{name:"Public title"}).fill("Private draft QA");
+ await page.getByRole("button",{name:"Save draft"}).click();
+ await page.getByRole("button",{name:"Publish / update website"}).waitFor();
+ await page.screenshot({path:"work/qa-trip-lifecycle/review.png",fullPage:true});
+ await page.getByRole("button",{name:"Publish / update website"}).click();
+ assert.equal(await page.getByRole("textbox",{name:"Website title"}).inputValue(),"Private draft QA");
+ assert.equal(await page.getByRole("button",{name:"Publish to website",exact:true}).isDisabled(),true);
+ await page.goto(tripUrl);await page.getByRole("button",{name:"Continue your story"}).click();
+ await page.getByRole("textbox",{name:"Public title"}).waitFor();
+ assert.equal(await page.getByRole("textbox",{name:"Public title"}).inputValue(),"Private draft QA");
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+ assert.deepEqual(errors,[]);
+ console.log("PASS offline place creation, dates, shelf classification, completion, skipped interview questions, persisted review, explicit publication confirmation and no mobile overflow; no external requests were permitted.");
+}finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}

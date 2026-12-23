@@ -153,6 +153,10 @@ await fs.copyFile(
   "public/placeholder-image.jpg",
   path.join(output, "placeholder-image.jpg"),
 );
+if (!financeOnly) {
+  await fs.mkdir(path.join(output, "images/world"), { recursive: true });
+  await fs.copyFile("public/images/world/mountains.webp", path.join(output, "images/world/mountains.webp"));
+}
 const routes = (await fs.readdir("src/app/secret", { recursive: true })).filter(
   (p) => p.endsWith("page.tsx"),
 );

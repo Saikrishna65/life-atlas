@@ -81,12 +81,12 @@ try {
   );
   await page.screenshot({ path: evidence + "/home-mobile.png" });
   // Intent prefetch installs a lazy page's styles, and actual navigation reuses it.
-  const gallery = page.getByRole("link", { name: /Photo & video gallery/ });
-  await gallery.focus();
-  await gallery.click();
-  await page.waitForURL("**/secret/gallery");
-  await page.locator(".private-gallery").first().waitFor({ timeout: 15000 });
-  await page.screenshot({ path: evidence + "/gallery-mobile.png" });
+  const trips = page.getByRole("link", { name: /Your world awaits/ });
+  await trips.focus();
+  await trips.click();
+  await page.waitForURL("**/secret/vault");
+  await page.locator(".at-trips").first().waitFor({ timeout: 15000 });
+  await page.screenshot({ path: evidence + "/trips-mobile.png" });
   const after = await page.evaluate(() => ({
     styles: [...document.querySelectorAll("link[rel=stylesheet]")].map(
       (link) => new URL(link.href).pathname,
