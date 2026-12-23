@@ -159,8 +159,9 @@ public class AtlasLocalAIPlugin extends Plugin {
     Locale locale = Locale.getDefault();
     result.sort(Comparator.<Voice>comparingInt(v ->
         v.getLocale().equals(locale) ? 0 : v.getLocale().getLanguage().equals(locale.getLanguage()) ? 1 : "en".equals(v.getLocale().getLanguage()) ? 2 : 3)
-        .thenComparing(Comparator.comparingInt(Voice::getQuality).reversed())
-        .thenComparingInt(Voice::getLatency).thenComparing(Voice::getName));
+        // Favor response latency within the matching locale; quality breaks ties.
+        .thenComparingInt(Voice::getLatency)
+        .thenComparing(Comparator.comparingInt(Voice::getQuality).reversed()).thenComparing(Voice::getName));
     return result;
   }
 
@@ -541,7 +542,7 @@ public class AtlasLocalAIPlugin extends Plugin {
               stopInternal();
               voiceRequestId = call.getString("requestId", "");
               String preferred=call.getString("voiceId","");
-              if(preferred.isEmpty()&&neural!=null&&neural.available())preferred="neural:1";
+              // Auto always uses the installed offline engine. Neural speech is explicit opt-in.
               boolean neuralRequested=preferred.matches("neural:(?:[0-9]|10)");
               if(neuralRequested){
                 if(neural==null||!neural.available()){call.reject("The selected neural pack is unavailable. Choose an installed offline voice.");return;}

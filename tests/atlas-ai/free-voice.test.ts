@@ -20,3 +20,12 @@ test("speech adapter does not call any network provider and Android ranks only i
 });
 
 test("spoken replies remove markup, preserve financial values and avoid reading code or URLs",()=>{const value=speechText("**Nice!** ₹1,250.50\n\n[Details](https://example.com)");assert.match(value,/1,250.50 rupees/);assert.doesNotMatch(value,/[\*]|https:/);assert.match(value,/Details/);});
+
+test("automatic speech prefers low latency and never implicitly requests neural inference",()=>{
+ const native=readFileSync("android/app/src/main/java/com/lifeatlas/app/AtlasLocalAIPlugin.java","utf8");
+ assert.match(native,/thenComparingInt\(Voice::getLatency\)\s*\.thenComparing\(Comparator.comparingInt\(Voice::getQuality\).reversed\(\)\)/);
+ assert.doesNotMatch(native,/if\s*\(preferred.isEmpty\(\).*preferred\s*=\s*"neural:/);
+ assert.match(native,/boolean neuralRequested=preferred.matches/);
+ const settings=readFileSync("src/components/control-room/OfflineVoiceSettings.tsx","utf8");
+ assert.match(settings,/Automatic · low-latency offline voice/);
+});

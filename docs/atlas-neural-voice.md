@@ -1,5 +1,5 @@
 # Atlas offline neural voice — prepared, pre-APK
-The **personal Atlas main app** uses in-process Sherpa/Kokoro speech: English Kokoro INT8 v0.19 (11 speakers, Bella default), pinned Sherpa-ONNX 1.13.8 static-ONNX Android AAR. No paid TTS, system service, external request, temporary synthesis audio file or transcript logging. A short warm engine cache is evicted after 30 seconds idle and released on pause/destroy. The public phonemizer dictionary is unpacked into app-private no-backup storage with bounded, traversal-checked extraction and an atomic directory rename. Personal utterances stay in RAM during synthesis.
+The **optional personal Atlas main app neural voice pack** uses in-process Sherpa/Kokoro speech: English Kokoro INT8 v0.19 (11 speakers, including Bella), pinned Sherpa-ONNX 1.13.8 static-ONNX Android AAR. No paid TTS, system service, external request, temporary synthesis audio file or transcript logging. A short warm engine cache is evicted after 30 seconds idle and released on pause/destroy. The public phonemizer dictionary is unpacked into app-private no-backup storage with bounded, traversal-checked extraction and an atomic directory rename. Personal utterances stay in RAM during synthesis.
 
 ## Recreate the exact reviewed pack (no APK build)
 From repository root:
@@ -12,7 +12,7 @@ python scripts/check-neural-voice-runtime.py work/neural-voice/manifest.json
 
 Python 3.12+ and curl are used; the runtime inspection needs Linux readelf. The acquisition script downloads only pinned official public assets and checks their GitHub publisher digests before extracting; use `--offline --cache <existing archives>` to prohibit new downloads. Existing output dirs are not overwritten. Both scripts and Gradle enforce the reviewed `scripts/neural-voice-lock.json`. The local pack is ~188 MiB including the multi-ABI AAR, not a prediction of final APK size. Binaries are deliberately ignored by Git, but reproducible from source and lock. The original full precision model was also downloaded for investigation; only INT8 is selected for packaging.
 
-The preparer emits environment values for future use: `ATLAS_NEURAL_TTS_MANIFEST`, `ATLAS_NEURAL_TTS_AAR`, `ATLAS_NEURAL_TTS_ASSETS`, `ATLAS_NEURAL_TTS_REQUIRED=1`. Configure them for a **separately authorized private build**. A normal build without this pack has the existing Android offline voice selector; no network fallback. Finance APK does not include the neural pack.
+The preparer emits environment values for future use: `ATLAS_NEURAL_TTS_MANIFEST`, `ATLAS_NEURAL_TTS_AAR`, `ATLAS_NEURAL_TTS_ASSETS`, `ATLAS_NEURAL_TTS_REQUIRED=1`. Configure them for a **separately authorized private build**. A normal build excludes this pack and uses the installed Android offline speech engine, ranked by locale, reported latency, then quality. Even in a private build with the pack, Automatic never selects neural inference; a neural voice must be explicitly selected. No network fallback. Finance APK does not include the neural pack.
 
 ### Release source and licensing
 - https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models
