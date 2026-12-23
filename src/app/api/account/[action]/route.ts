@@ -4,7 +4,8 @@ import {accountConfig, cookieValue, FLOW_COOKIE, SESSION_COOKIE, seal, unseal, r
 import {accountRecoveryCode} from '@/lib/account/recovery';
 import {vaultIdentity} from '@/lib/cloud-vault/codec';
 import {cloudVaultAction, VaultRequestError} from '@/lib/cloud-vault/server';
-import {validFinanceProof,grantFinanceLogin,exchangeFinanceLogin,readFinanceSession,revokeFinanceSession} from '@/lib/account/finance-session';
+import {validFinanceProof,grantFinanceLogin,exchangeFinanceLogin} from '@/lib/account/finance-session';
+import {createNativeChallenge,exchangeNativeGoogle,nativeScope,readNativeSession,revokeNativeSession,nativeGoogleEnabled} from '@/lib/account/native-google';
 export const runtime = 'nodejs';
 export const maxDuration = 60;
 const options = {httpOnly:true, secure:true, sameSite:'lax' as const, path:'/'};
@@ -14,8 +15,8 @@ export async function GET(request: Request, context: Context) {
   const {action} = await context.params;
   if (action === 'status') {
     try {accountConfig();} catch {return json({configured:false, account:null});}
-    try {const session = request.headers.has("authorization") ? await readFinanceSession(request) : readSession(request);
-    return json({configured:true, account:session ? {email:session.email} : null});}catch{return json({error:"Could not check account."},503);}
+    try {const session = request.headers.has("authorization") ? await readNativeSession(request) : readSession(request);
+    return json({configured:true, nativeGoogle:nativeGoogleEnabled(), account:session ? {email:session.email} : null});}catch{return json({error:"Could not check account."},503);}
   }
   try {
     const config = accountConfig();
@@ -70,6 +71,16 @@ export async function GET(request: Request, context: Context) {
 export async function POST(request: Request, context: Context) {
   try {
     const {action} = await context.params;
+    if(action==='native-challenge'||action==='native-exchange'){
+      if(request.headers.get('x-atlas-account')!=='1'||!request.headers.get('content-type')?.startsWith('application/json'))return json({error:'Open Atlas.'},403);
+      const reader=request.body?.getReader();if(!reader)return json({error:'Invalid sign-in.'},400);
+      const chunks:Uint8Array[]=[];let size=0;
+      for(;;){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>12000){await reader.cancel();return json({error:'Invalid sign-in.'},413);}chunks.push(value);}
+      const body=JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      if(action==='native-challenge')return nativeScope(body.scope)?json(createNativeChallenge(body.scope)):json({error:'Invalid app.'},400);
+      if(typeof body.challenge!=='string'||body.challenge.length>2000||typeof body.idToken!=='string'||body.idToken.length>8192)return json({error:'Invalid sign-in.'},400);
+      return json(await exchangeNativeGoogle(body.challenge,body.idToken));
+    }
     // Native exchange is proof-of-possession, not cookie-authenticated.
     if(action==='finance-exchange'){
       if(request.headers.get('x-atlas-account')!=='1')return json({error:'Open Atlas Finance.'},403);
@@ -82,22 +93,23 @@ export async function POST(request: Request, context: Context) {
     }
     const native=request.headers.has('authorization');
     if (native ? request.headers.get('x-atlas-account')!=='1' : !mutationAllowed(request)) return json({error:'Open Backup & Restore in Atlas.'},403);
-    if(native&&action==='sign-out'){await revokeFinanceSession(request);return json({ok:true});}
+    if(native&&action==='sign-out'){await revokeNativeSession(request);return json({ok:true});}
     if (action === 'sign-out') {const response=json({ok:true});response.cookies.set(SESSION_COOKIE,'',{...options,maxAge:0});return response;}
-    const session = native ? await readFinanceSession(request) : readSession(request);
+    const session = native ? await readNativeSession(request) : readSession(request);
     if (!session) return json({error:'Sign in to your Atlas account.'},401);
     if (!['connect','vault'].includes(action)) return json({error:'Not found.'},404);
     const text = await request.text();
     if (text.length > 2*1024*1024) return json({error:'Request too large.'},413);
     const body = text ? JSON.parse(text) : {};
-    const code = await accountRecoveryCode(session.sub,native?'finance':'atlas'), identity = await vaultIdentity(code);
+    const finance = native && 'scope' in session && session.scope==='finance';
+    const code = await accountRecoveryCode(session.sub,finance?'finance':'atlas'), identity = await vaultIdentity(code);
     if (action === 'connect') {
       const result = await cloudVaultAction({action:'create',vaultId:identity.id},identity.token);
       return json({code,account:result.account});
     }
     // An authenticated session can operate ONLY on its own vault, never a supplied vault ID.
     if (body.vaultId !== identity.id) return json({error:'This backup belongs to another account.'},403);
-    if (native && body.action !== 'status' && body.section !== 'finance') return json({error:'Finance can access only Finance backups.'},403);
+    if (finance && body.action !== 'status' && body.section !== 'finance') return json({error:'Finance can access only Finance backups.'},403);
     if (!['status','prepare','download','commit'].includes(body.action)) return json({error:'Unsupported backup operation.'},400);
     return json(await cloudVaultAction({...body,vaultId:identity.id},identity.token));
   } catch (error) {return json({error:error instanceof VaultRequestError ? error.message : 'Backup could not finish. Your saved data is unchanged.'},error instanceof VaultRequestError ? error.status : 503);}

@@ -1,5 +1,6 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
+import {atlasAccountHeaders} from "@/lib/account/native-client";
 import {Capacitor,type PluginListenerHandle} from "@capacitor/core";
 import {ArrowRight,Camera,Check,ImagePlus,Mic,Plus,Sparkles,Volume2,X,ArrowLeft} from "lucide-react";
 import type {TripRecord} from "@/lib/vault/types";
@@ -143,18 +144,19 @@ export default function TripStory({trip}:{trip:TripRecord}){
   if(voiceStarting.current||listening||speaking)return;voiceStarting.current=true;
   try{await requireNativeTrust();if(await deviceIsLocked())throw Error("Unlock Atlas first.");if(!alive.current||document.hidden)return;await stopVoice();if(!alive.current||document.hidden)return;player.pause();request.current=crypto.randomUUID();ownedVoice.current=true;setSpeaking(true);await speakFree(question,request.current,undefined,"warm");}catch{await stopVoice();setError("Offline speech unavailable. Read the question on screen.");}finally{voiceStarting.current=false;}
  }
- async function polish(){
+ async function polish(cloud=false){
   if(!draft.answers.some(a=>a.trim()))throw Error("Answer at least one question first.");
   await stopVoice();const controller=new AbortController();abort.current=controller;
   try{
    let result="";
-   if(native){
+   if(native&&!cloud){
     const runtime=await runtimeStatus();if(!runtime.available)throw Error("No on-device model is ready. Your offline draft is available; finish it manually or install a local model in Intelligence Lab.");
     await requireNativeTrust();if(await deviceIsLocked())throw Error("Unlock Atlas first.");
     await generateLocal(storyPrompt(draft),controller.signal,token=>{if(result.length<8000)result+=token;});
    }else{
+    if(native){await requireNativeTrust();if(await deviceIsLocked())throw Error("Unlock Atlas first.");}
     if(!confirm("Send only these interview answers to your account’s configured CompactifAI provider for a paid private draft? No photos, other trip records or account details are included."))return;
-    const response=await fetch("/api/account/ai",{method:"POST",headers:{"Content-Type":"application/json","X-Atlas-Account":"1"},body:JSON.stringify({task:"travel-story",consent:"compactifai-v1",text:storyPrompt(draft)}),signal:controller.signal});
+    const response=await fetch("/api/account/ai",{method:"POST",headers:{"Content-Type":"application/json","X-Atlas-Account":"1",...atlasAccountHeaders()},body:JSON.stringify({task:"travel-story",consent:"compactifai-v1",text:storyPrompt(draft)}),signal:controller.signal});
     if(!response.ok)throw Error("Account AI is unavailable. Keep the offline draft or sign in to your account.");
     const data=await response.json();if(data.provider!=="carina"||typeof data.answer!=="string")throw Error("No private draft returned.");result=data.answer;
    }
@@ -194,7 +196,7 @@ export default function TripStory({trip}:{trip:TripRecord}){
   </>:<>
    <div className="at-story-preview">{(photoList.find(p=>p.url)?.url||trip.coverImage)&&<img src={photoList.find(p=>p.url)?.url||trip.coverImage} alt="Draft cover preview"/>}<div className="at-card-overlay"/><h2>{draft.title||trip.title}</h2></div>
    <div className="at-form"><label>Public title<input maxLength={140} value={draft.title} onChange={e=>change({title:e.target.value})}/></label><label>Story<textarea rows={6} maxLength={2000} value={draft.description} onChange={e=>change({description:e.target.value})}/></label></div>
-   <button className="at-secondary" disabled={busy||!draft.answers.some(a=>a.trim())} onClick={()=>void run(polish)}><Sparkles size={18}/>{native?"Polish with on-device AI":"Polish with private AI"}</button>
+   <button className="at-secondary" disabled={busy||!draft.answers.some(a=>a.trim())} onClick={()=>void run(()=>polish())}><Sparkles size={18}/>{native?"Polish with on-device AI":"Polish with private AI"}</button>{native&&<button className="at-secondary" disabled={busy||!draft.answers.some(a=>a.trim())} onClick={()=>void run(()=>polish(true))}>Polish with private cloud AI</button>}
    <button className="at-primary" disabled={busy||!draft.title.trim()} onClick={()=>void run(async()=>{await persist(draft);setNotice("Draft saved. Review publishing below.");})}><Check size={19}/> Save draft</button>
    {!dirty&&draft.title.trim()&&trip.storyDraft?.stage==="review"&&<TripWebsitePublisher tripId={trip.id} organized/>}
    <button className="at-link" disabled={busy} onClick={()=>void run(()=>go({...draft,stage:"photos"}))}>Edit selected photos</button><button className="at-link" disabled={busy} onClick={()=>void run(()=>go({...draft,stage:"interview",question:0}))}>Revisit interview</button>

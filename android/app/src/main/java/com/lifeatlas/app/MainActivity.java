@@ -57,12 +57,14 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(com.lifeatlas.app.security.AtlasSecurityPlugin.class);
+        registerPlugin(AtlasGoogleSignInPlugin.class);
         if ("com.lifeatlas.finance".equals(getPackageName())) {
             registerPlugin(AtlasFileExportPlugin.class);
             registerPlugin(KotakNotificationTrackerPlugin.class);
             registerPlugin(FinanceAccountPlugin.class);
             registerPlugin(FinanceInsightsPlugin.class);
         } else {
+        registerPlugin(AtlasAccountPlugin.class);
         registerPlugin(AtlasModelsPlugin.class);
         registerPlugin(AtlasLocalAIPlugin.class);
         registerPlugin(AtlasUpdatesPlugin.class);

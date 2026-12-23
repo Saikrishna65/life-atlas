@@ -314,3 +314,17 @@ model AtlasPublicGuideCache {
   answer String
   expiresAt DateTime
 }
+
+// Consumed Google challenge hashes only, never identity tokens.
+model AtlasNativeLoginUse {
+  nonceHash String @id
+  expiresAt DateTime
+  @@index([expiresAt])
+}
+model AtlasNativeDeviceSession {
+  tokenHash String @id
+  subject String
+  email String
+  expiresAt DateTime
+  @@index([expiresAt])
+}

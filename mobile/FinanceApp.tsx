@@ -9,7 +9,7 @@ import SecretAppGuard from "../src/components/secret/SecretAppGuard";
 import FinanceWelcome from "../src/components/finance/FinanceWelcome";
 import {financeAccount,financeLoginPending} from "../src/lib/account/finance-client";
 import {FINANCE_SIGN_IN_REQUEST,requiresFinanceWelcome} from "../src/lib/account/finance-onboarding";
-import {getCloudLink} from "../src/lib/cloud-vault/client";
+import {getCloudLink,connectAccountBackup} from "../src/lib/cloud-vault/client";
 import "../src/app/globals.css";
 import "../src/app/secret/finance/finance-refinements.css";
 import {isFinanceTheme,THEME_STORAGE_KEY,type FinanceTheme} from "../src/components/finance/FinanceThemePicker";
@@ -33,10 +33,10 @@ function FinanceApp(){
  },[]);
  useEffect(()=>{document.documentElement.dataset.financeAppearance=theme;return()=>{delete document.documentElement.dataset.financeAppearance;};},[theme]);
  useEffect(()=>{if(Capacitor.isNativePlatform())void StatusBar.setStyle({style:welcome||path==="/secret/finance/cloud"||theme==="midnight"?Style.Dark:Style.Light}).catch(()=>{});},[welcome,path,theme]);
- const finishWelcome=useCallback(()=>{navigate("/secret/finance/cloud",true);setWelcome(false);},[]);
- // If the process stopped after account redemption but before backup enrollment,
- // open backup & restore to finish connecting without asking for a code.
- useEffect(()=>{if(Capacitor.isNativePlatform()&&!welcome&&financeAccount()&&!getCloudLink())navigate("/secret/finance/cloud",true);},[welcome]);
+ const finishWelcome=useCallback(()=>{navigate("/secret/finance",true);setWelcome(false);},[]);
+ // Connect the account without interrupting the dashboard. Existing remote copies
+ // keep uploads disabled until an explicit restore; retry after reconnect.
+ useEffect(()=>{if(welcome||!Capacitor.isNativePlatform())return;let busy=false;const connect=async()=>{if(busy||!financeAccount()||getCloudLink()||!navigator.onLine)return;busy=true;try{await connectAccountBackup(true);}catch{/* Cloud Storage exposes retry; local ledger remains available. */}finally{busy=false;}};void connect();window.addEventListener("online",connect);return()=>window.removeEventListener("online",connect);},[welcome]);
  useEffect(()=>{if(welcome)return;return beginFinanceAutomaticCloudSync();},[welcome]);
  // The dashboard reconciles and drains the ledger itself. Other Finance screens
  // also recover missed inbox rows into the durable native queue on resume.

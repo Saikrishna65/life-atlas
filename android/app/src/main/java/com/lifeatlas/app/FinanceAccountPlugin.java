@@ -12,8 +12,8 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 /** Finance-only storage for credentials, encrypted by Android Keystore. */
 @CapacitorPlugin(name="FinanceAccount")
 public class FinanceAccountPlugin extends Plugin {
-    private SharedPreferences prefs() { return getContext().getSharedPreferences("finance_account_private",0); }
-    private boolean allowed(String key) { return "session".equals(key)||"pending".equals(key)||"vaultKey".equals(key); }
+    protected SharedPreferences prefs() { return getContext().getSharedPreferences("finance_account_private",0); }
+    protected boolean allowed(String key) { return "session".equals(key)||"pending".equals(key)||"vaultKey".equals(key); }
     @PluginMethod public synchronized void read(PluginCall call) {
         String key=call.getString("key");
         if (!allowed(key)) { call.reject("Invalid credential."); return; }

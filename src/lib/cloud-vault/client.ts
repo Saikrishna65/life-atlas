@@ -1,3 +1,4 @@
+import {isAtlasNative,atlasVaultKey,protectAtlasVaultKey,atlasAccountHeaders,initializeAtlasAccount} from '../account/native-client';
 import {isFinanceNative,financeVaultKey,protectFinanceVaultKey,financeAccountHeaders} from '../account/finance-client';
 import {CLOUD_SECTIONS,CHUNK_BYTES,type CloudSection,type SectionCopy,type CloudAccount,type ChunkRef,validateCopy} from './protocol';
 import {vaultIdentity,newRecoveryCode,encodeCloud,decodeCloud,sha256,encryptChunk,decryptChunk} from './codec';
@@ -13,17 +14,17 @@ export interface LocalCopy {section:CloudSection;version:number;stores:StoreSnap
 export interface CloudLink {accountManaged?:boolean;code:string;automatic:boolean;ready:boolean;copies:Partial<Record<CloudSection,{sourceHash:string;revision:string;rows:Record<string,string>}>>;}
 export interface SectionComparison {section:CloudSection;records:number;bytes:number;pending:number;sourceHash:string;rows:Record<string,string>;cloud?:SectionCopy;}
 const LINK_KEY='atlas_cloud_connection_v1';
-export function getCloudLink():CloudLink|null{try{const raw=localStorage.getItem(LINK_KEY);if(!raw)return null;const link=JSON.parse(raw) as CloudLink;if(isFinanceNative()&&link.accountManaged){const code=financeVaultKey();if(!code)return null;return {...link,code};}return link;}catch{return null;}}
+export function getCloudLink():CloudLink|null{try{const raw=localStorage.getItem(LINK_KEY);if(!raw)return null;const link=JSON.parse(raw) as CloudLink;if((isFinanceNative()||isAtlasNative())&&link.accountManaged){const code=isFinanceNative()?financeVaultKey():atlasVaultKey()||link.code;if(!code)return null;return {...link,code};}return link;}catch{return null;}}
 async function requirePrivateCode(code:string){const canonical=code.trim().replace(/^ATLAS-/i,'').replace(/[-\s]/g,'').toLowerCase();if(RETIRED_CODE_DIGESTS.has(await sha256('atlas-retired-code-deny-v1:'+canonical)))throw new Error('This shared legacy vault requires an owner-reviewed recovery plan. Local records are preserved.');}
 
-function saveLink(link:CloudLink,connectionChanged=false){localStorage.setItem(LINK_KEY,JSON.stringify(isFinanceNative()&&link.accountManaged?{...link,code:''}:link));window.dispatchEvent(new Event(connectionChanged?'atlas-cloud-link':'atlas-cloud-state'));}
+function saveLink(link:CloudLink,connectionChanged=false){localStorage.setItem(LINK_KEY,JSON.stringify((isFinanceNative()||isAtlasNative())&&link.accountManaged?{...link,code:''}:link));window.dispatchEvent(new Event(connectionChanged?'atlas-cloud-link':'atlas-cloud-state'));}
 export function setAutomaticUploads(value:boolean){const link=getCloudLink();if(link){link.automatic=value;saveLink(link,true);}}
 export function disconnectCloud(){localStorage.removeItem(LINK_KEY);window.dispatchEvent(new Event('atlas-cloud-link'));}
 export const cloudProgress={busy:false,message:'',error:'',lastSaved:''};
 function progress(message:string,error=''){cloudProgress.message=message;cloudProgress.error=error;window.dispatchEvent(new Event('atlas-cloud-progress'));}
 let serial:Promise<unknown>=Promise.resolve();
 function exclusive<T>(fn:()=>Promise<T>):Promise<T>{const next=serial.catch(()=>{}).then(async()=>{cloudProgress.busy=true;progress('Connecting to your cloud vault…');try{return await fn();}catch(error){progress('',error instanceof Error?error.message:'Cloud connection failed.');throw error;}finally{cloudProgress.busy=false;window.dispatchEvent(new Event('atlas-cloud-progress'));}});serial=next;return next;}
-async function api(code:string,body:Record<string,unknown>){if(typeof navigator!=='undefined'&&navigator.onLine===false)throw new Error('You are offline. Your changes remain on this device.');await requirePrivateCode(code);const identity=await vaultIdentity(code);const accountManaged=getCloudLink()?.accountManaged&&getCloudLink()?.code===code;if(isFinanceNative()&&(!accountManaged||!financeAccountHeaders().Authorization))throw Error('Sign in to your Finance account.');const response=await fetch(accountManaged?'/api/account/vault':'/api/cloud-vault',{method:'POST',headers:{'Content-Type':'application/json','X-Atlas-Cloud':'1',...(accountManaged?{'X-Atlas-Account':'1',...financeAccountHeaders()}:{'X-Atlas-Vault-Token':identity.token})},body:JSON.stringify({...body,vaultId:identity.id})});const data=await response.json();if(!response.ok)throw new Error(isFinanceNative()&&response.status===401?'Sign in again to access your Finance backup.':isFinanceNative()&&/recovery code/i.test(data.error||'')?'Your Finance backup could not be verified. Sign in again or contact support.':data.error||'Cloud operation failed.');return data as {account:CloudAccount;signed?:any;exists?:boolean;url?:string};}
+async function api(code:string,body:Record<string,unknown>){if(typeof navigator!=='undefined'&&navigator.onLine===false)throw new Error('You are offline. Your changes remain on this device.');await requirePrivateCode(code);const identity=await vaultIdentity(code);const accountManaged=getCloudLink()?.accountManaged&&getCloudLink()?.code===code;if(isFinanceNative()&&(!accountManaged||!financeAccountHeaders().Authorization))throw Error('Sign in to your Finance account.');const response=await fetch(accountManaged?'/api/account/vault':'/api/cloud-vault',{method:'POST',headers:{'Content-Type':'application/json','X-Atlas-Cloud':'1',...(accountManaged?{'X-Atlas-Account':'1',...financeAccountHeaders(),...atlasAccountHeaders()}:{'X-Atlas-Vault-Token':identity.token})},body:JSON.stringify({...body,vaultId:identity.id})});const data=await response.json();if(!response.ok)throw new Error(isFinanceNative()&&response.status===401?'Sign in again to access your Finance backup.':isFinanceNative()&&/recovery code/i.test(data.error||'')?'Your Finance backup could not be verified. Sign in again or contact support.':data.error||'Cloud operation failed.');return data as {account:CloudAccount;signed?:any;exists?:boolean;url?:string};}
 export async function createCloudLink(code:string){await api(code,{action:'create'});saveLink({code,automatic:true,ready:true,copies:{}},true);return code;}
 export async function connectCloudLink(code:string){const {account}=await api(code,{action:'status'});saveLink({code,automatic:true,ready:false,copies:{}},true);return account;}
 export async function ensureCloudLink(explicitCode?:string):Promise<CloudLink>{
@@ -72,15 +73,18 @@ export function beginAutomaticCloudSync(){let timer:ReturnType<typeof setTimeout
 
 /** Explicit account enrollment; never silently replace a legacy recovery link. */
 export async function connectAccountBackup(financeOnly=false) {
+ if(isAtlasNative())await initializeAtlasAccount();
  if(financeOnly&&(!isFinanceNative()||!financeAccountHeaders().Authorization))throw Error('Sign in to your Finance account.');
  const existing=getCloudLink();
  if(existing&&!existing.accountManaged)throw new Error('An older backup is connected. Keep it connected until migration is available.');
- const response=await fetch('/api/account/connect',{method:'POST',headers:{'Content-Type':'application/json','X-Atlas-Account':'1',...financeAccountHeaders()},body:'{}'});
+ const response=await fetch('/api/account/connect',{method:'POST',headers:{'Content-Type':'application/json','X-Atlas-Account':'1',...financeAccountHeaders(),...atlasAccountHeaders()},body:'{}'});
  if(!response.ok)throw new Error('Could not connect your account backup. Sign in and try again.');
  const data=await response.json() as {code:string;account:CloudAccount};
  await vaultIdentity(data.code);
  if(existing&&existing.code!==data.code)throw new Error('Another account is connected on this device. Disconnect it before switching accounts.');
  if(isFinanceNative())await protectFinanceVaultKey(data.code);
+ if(isAtlasNative())await protectAtlasVaultKey(data.code);
+ if(existing&&isAtlasNative())saveLink({...existing,code:data.code});
  if(!existing)saveLink({code:data.code,accountManaged:true,automatic:financeOnly,ready:financeOnly?!data.account.sections.finance:Object.keys(data.account.sections).length===0,copies:{}},true);
  return data.account;
 }

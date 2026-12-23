@@ -9,6 +9,7 @@ const launches = installLaunchRoutes(window);
 async function start() {
   installMobileNetwork();
   installNativeDownloads();
+  await import("../src/lib/account/native-client").then(m=>m.initializeAtlasAccount()).catch(()=>{});
   // Render local content first. Publishing and obsolete hosted-cache cleanup
   // must never block opening Atlas, including when the network is unavailable.
   const { mountApp } = await import("./App");

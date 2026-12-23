@@ -75,3 +75,11 @@
 @media(max-width:390px){.fc-vault{padding:18px;gap:14px}.fc-vault-title h2{font-size:27px}.fc-panel{padding:14px 13px 3px}.fc-setting{gap:8px}.fc-setting-icon{flex-basis:34px;height:34px}}
 @media(max-width:330px){.fc-vault{padding:15px}.fc-actions{grid-template-columns:1fr}.fc-header h1{font-size:20px}.fc-vault-meta{gap:8px}.fc-vault-meta>div+div{padding-left:8px}.fc-account-actions button{gap:5px;font-size:11px}}
 @media(prefers-reduced-motion:reduce){.fc-switch:before{transition:none}}
+/* Shared Ocean palette with a dark, high-contrast account surface. */
+.finance-cloud-page{--fc-bg:#101f28;--fc-card:#1c303a;--fc-raised:#263f4a;--fc-line:#4b687570;--fc-ink:#f0f8fa;--fc-muted:#b1c7ce;--fc-lime:#a6edf0;--fc-on-lime:#15333b}
+.finance-cloud-page:before{background:radial-gradient(ellipse 100% 45% at 100% 0%,#365e7166,transparent 100%),linear-gradient(160deg,#1b343f,#101f28 62%)}
+.fc-vault{background:radial-gradient(ellipse at 100% -20%,#70b5c473,transparent 63%),linear-gradient(145deg,#345965 0%,#25424f 55%,#1b303b 100%);border-color:#86c2d266}
+.fc-avatar{background:linear-gradient(145deg,#b1e6e8,#73aab9);color:#15333b}.fc-vault-icon{color:#d4f5f7}
+html[data-finance-appearance=royal] .finance-cloud-page{--fc-lime:#afc8ff}
+html[data-finance-appearance=emerald] .finance-cloud-page{--fc-lime:#9de5cb}
+html[data-finance-appearance=graphite] .finance-cloud-page{--fc-lime:#e4e5e7}

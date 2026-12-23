@@ -1,4 +1,5 @@
 import {Capacitor,registerPlugin} from '@capacitor/core';
+import {nativeGoogleSignIn} from './native-client';
 import {MOBILE_API_ORIGIN} from '../appNetwork';
 interface Storage {
  read(input:{key:string}):Promise<{value?:string}>;
@@ -26,6 +27,13 @@ export async function protectFinanceVaultKey(key:string){
 }
 const base64url=(array:Uint8Array)=>btoa(String.fromCharCode(...array)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 export async function beginFinanceSignIn(){
+ if(Capacitor.isPluginAvailable("AtlasGoogleSignIn")){
+  if(exchanging)await exchanging.catch(()=>{});
+  await native.write({key:"pending",value:""});pending=null;changed();
+  const next=await nativeGoogleSignIn("finance");
+  await native.write({key:"session",value:JSON.stringify(next)});session=next;
+  await native.write({key:"pending",value:""});pending=null;changed();return;
+ }
  if(!isFinanceNative())throw Error('Open the standalone Atlas Finance app.');
  const verifier=base64url(crypto.getRandomValues(new Uint8Array(32)));
  const challenge=base64url(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier))));

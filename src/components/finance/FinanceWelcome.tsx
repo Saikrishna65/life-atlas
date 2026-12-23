@@ -3,11 +3,13 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowRight, Wallet, ShieldCheck, RefreshCw, Wifi, TrendingUp } from "lucide-react";
 import { App } from "@capacitor/app";
-import { beginFinanceSignIn, completeFinanceSignIn, financeLoginPending } from "@/lib/account/finance-client";
+import { beginFinanceSignIn, completeFinanceSignIn, financeLoginPending, financeAccount } from "@/lib/account/finance-client";
 import "./finance-welcome.css";
 
 export default function FinanceWelcome({ onComplete }: { onComplete: () => void }) {
   const [pending,setPending]=useState(financeLoginPending);
+  const [slide,setSlide]=useState(0);
+  const pointerStart=useRef<number|null>(null);
   const [starting,setStarting]=useState(false);
   const [online,setOnline]=useState(()=>navigator.onLine!==false);
   const [error,setError]=useState("");
@@ -45,8 +47,8 @@ export default function FinanceWelcome({ onComplete }: { onComplete: () => void 
   const start=async()=>{
     if(starting)return;
     if(navigator.onLine===false){setError("Connect to the internet to sign in for the first time.");return;}
-    setStarting(true);setError("");
-    try{await beginFinanceSignIn();setPending(financeLoginPending());}
+    setStarting(true);setError("");setSlide(0);
+    try{await beginFinanceSignIn();setPending(financeLoginPending());if(financeAccount())callback.current();}
     catch(e){setError(e instanceof Error?e.message:"Could not open Google sign-in.");}
     finally{setStarting(false);}
   };
@@ -69,9 +71,12 @@ export default function FinanceWelcome({ onComplete }: { onComplete: () => void 
     <section className="fw-content">
       <h1>Your money.<br/>Your <em>rules.</em></h1>
       <p>See where your money goes. Take control of what comes next.</p>
-      <button type="button" className="fw-google" onClick={()=>void start()} disabled={starting||!online}>
-        <span className="fw-google-mark" aria-hidden="true">G</span><span>{starting?"Opening Google…":pending?"Open Google sign-in again":"Continue with Google"}</span><span className="fw-arrow"><ArrowRight size={24}/></span>
-      </button>
+      <div className="fw-slide">
+        <span aria-hidden="true" className="fw-slide-label">{starting?"Signing in…":"Slide to sign in with Google"}</span>
+        <input type="range" min={0} max={100} value={slide} disabled={starting||!online} aria-label="Slide to sign in with Google" onChange={e=>setSlide(Number(e.target.value))} onPointerDown={e=>{pointerStart.current=e.clientX;}} onPointerUp={e=>{const distance=e.clientX-(pointerStart.current??e.clientX);pointerStart.current=null;if(Number(e.currentTarget.value)>=90&&distance>=e.currentTarget.clientWidth*.38)void start();else setSlide(0);}} onPointerCancel={()=>{pointerStart.current=null;setSlide(0);}} onKeyUp={e=>{if(Number(e.currentTarget.value)>=90)void start();}}/>
+        <span className="fw-arrow fw-slide-arrow" style={{left:`calc(8px + (100% - 64px) * ${slide/100})`}} aria-hidden="true"><ArrowRight size={24}/></span>
+      </div>
+      <button type="button" className="fw-accessible-signin" disabled={starting||!online} onClick={()=>void start()}>Sign in instead</button>
       {pending&&<div className="fw-status" role="status"><RefreshCw size={16}/> Finish signing in in your browser, then return here.</div>}
       {!online&&<p className="fw-status" role="status">You're offline. Connect to the internet to sign in. After setup, Finance works offline.</p>}
       {error&&<p className="fw-error" role="alert">{error}</p>}

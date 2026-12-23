@@ -1,4 +1,5 @@
 "use client";
+import {atlasAccountHeaders} from "@/lib/account/native-client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Capacitor, type PluginListenerHandle } from "@capacitor/core";
@@ -505,6 +506,26 @@ function AtlasContent() {
       refresh();
     }
   }
+  async function sendPrivateCloud() {
+    const text=draft.trim(), sessionId=active;
+    if(!sessionId||!text||text.length>2000)return;
+    if(!confirm("Send only this message to your configured private CompactifAI provider? Paid text request. No saved memories or other conversations are sent."))return;
+    await requireNativeTrust();
+    if(!unlocked.current)return;
+    const abort=new AbortController();controller.current=abort;
+    setState("thinking");
+    try{
+      const r=await fetch("/api/account/ai",{method:"POST",headers:{"Content-Type":"application/json","X-Atlas-Account":"1",...atlasAccountHeaders()},body:JSON.stringify({task:"chat",consent:"compactifai-v1",text}),signal:abort.signal});
+      if(!r.ok)throw Error("Private AI unavailable. Sign in, check your settings, or use the local model. Nothing was sent to another provider.");
+      const result=await r.json();
+      if(result.provider!=="carina"||typeof result.answer!=="string")throw Error("Private response unavailable.");
+      if(abort.signal.aborted||!unlocked.current)return;
+      await store.current.append(sessionId,{role:"user",text});
+      await store.current.append(sessionId,{role:"assistant",text:result.answer,status:"complete",memoryIds:[]});
+      setDraft("");refresh();
+      if(readReplies&&voice.speech){playerRef.current.pause();await speakFree(result.answer).catch(()=>{});}
+    }finally{if(controller.current===abort)controller.current=null;setState("idle");}
+  }
   async function summarize() {
     if (!active || !runtime?.available)
       throw new Error("A local model is required for summarization.");
@@ -813,6 +834,7 @@ function AtlasContent() {
                   <button disabled={busy || continuous || !active || !draft.trim()}>
                     {runtime?.available ? "Send" : "Save message"}
                   </button>
+                  {Capacitor.isNativePlatform()&&<button type="button" disabled={busy||continuous||!active||!draft.trim()||draft.trim().length>2000} onClick={()=>void run(sendPrivateCloud)}>Ask private cloud AI</button>}
                   <button
                     type="button"
                     disabled={!voice.recognition || busy || continuous}

@@ -1,11 +1,12 @@
 "use client";
+import {atlasAccountHeaders} from "@/lib/account/native-client";
 import {useState} from "react";
 import {PUBLIC_PLACES,type PlaceId} from "@/lib/account/atlas-ai-policy";
 type Usage={month:string;providers:{provider:string;attempts:number;reservedMicros:number}[];limits:{rpm:number;tpm:number;rpd:number;dailyMicros:number;monthlyMicros:number}};
 export default function AtlasAIUsage(){
  const [usage,setUsage]=useState<Usage|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(""),[place,setPlace]=useState<PlaceId>("rishikesh"),[deep,setDeep]=useState(false),[paidFallback,setPaidFallback]=useState(false),[guide,setGuide]=useState<{answer:string;provider:string;cached:boolean}|null>(null);
  async function request(data:object){
-  const response=await fetch("/api/account/ai",{method:"POST",headers:{"Content-Type":"application/json","X-Atlas-Account":"1"},body:JSON.stringify(data),signal:AbortSignal.timeout(55000)});
+  const response=await fetch("/api/account/ai",{method:"POST",headers:{"Content-Type":"application/json","X-Atlas-Account":"1",...atlasAccountHeaders()},body:JSON.stringify(data),signal:AbortSignal.timeout(55000)});
   if(!response.ok)throw Error("AI unavailable. Local features still work.");return response.json();
  }
  async function load(){
