@@ -84,14 +84,15 @@ public class AtlasUpdatePolicyTest {
   }
 
   @Test
-  public void secondLauncherSharesTheRealActivityAndDoesNotBecomeASeparateApp() throws Exception {
+  public void legacyGalleryLauncherIsDisabledAndRetainsItsActivityForCompatibility() throws Exception {
     var context = RuntimeEnvironment.getApplication();
     ActivityInfo alias =
         context
             .getPackageManager()
-            .getActivityInfo(new ComponentName(context, "com.lifeatlas.app.GalleryLauncher"), 0);
+            .getActivityInfo(new ComponentName(context, "com.lifeatlas.app.GalleryLauncher"),
+                android.content.pm.PackageManager.MATCH_DISABLED_COMPONENTS);
     assertTrue(alias.exported);
-    assertTrue(alias.enabled);
+    assertFalse(alias.enabled);
     assertEquals("com.lifeatlas.app.MainActivity", alias.targetActivity);
     assertEquals(context.getPackageName(), alias.packageName);
     assertEquals("Atlas Gallery", alias.loadLabel(context.getPackageManager()).toString());

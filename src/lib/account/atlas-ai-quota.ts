@@ -16,9 +16,11 @@ export function pacificDayStart(now:Date){
  return new Date(high);
 }
 export const inputUpper=(system:string,text:string)=>Buffer.byteLength(system+text,"utf8")+256;
-// Conservative reservation: input bytes upper bound, maximum allowed output, overestimate documented rates.
+// Conservative reservation: input bytes upper bound, requested output ceiling, and
+// margin above the reviewed uncached USD/million-token rates (micro-USD/token).
+// Reviewed: Carina 0.05/0.20, GLM-5.3 1.10/3.50. Recheck before enabling.
 export function reserveMicros(provider:ModelProvider,input:number,output:number){
- return provider==="gemini"?0:Math.ceil(provider==="carina"?input*.05+output*.2:input*.4+output*1.3)+10;
+ return provider==="gemini"?0:Math.ceil(provider==="carina"?input*.06+output*.24:input*1.25+output*4)+10;
 }
 export class QuotaUnavailable extends Error{}
 export async function reserveInference(subject:string,provider:ModelProvider,input:number,output:number,now=new Date()){

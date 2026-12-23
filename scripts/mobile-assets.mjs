@@ -59,3 +59,16 @@ export function staticBytes(outputs, entries) {
   entries.forEach(visit);
   return [...visited].reduce((sum, file) => sum + outputs[file].bytes, 0);
 }
+
+/** Reject server-only implementation code in either mobile bundle and unrelated
+ * page entry points in the standalone Finance bundle. Shared client types and
+ * internal compatibility adapters remain allowed. */
+export function assertMobileInputs(inputs, financeOnly){
+ for(const source of Object.keys(inputs)){
+  const file=source.replaceAll('\\','/');
+  if(/(?:^|\/)src\/app\/api\//.test(file)||/(?:^|\/)src\/lib\/(?:prisma(?:\.ts|\/)|account\/(?:security|credential-vault|atlas-ai|atlas-ai-quota|native-google|finance-session)\.ts$)/.test(file))
+   throw new Error('Server-only module reached the mobile bundle: '+file);
+  if(financeOnly&&/(?:^|\/)src\/app\/secret\/(?:gallery|vault|music|video|studio|control-room)\//.test(file))
+   throw new Error('Unrelated page reached standalone Finance: '+file);
+ }
+}

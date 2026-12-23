@@ -33,7 +33,7 @@ interface TrackingPlugins {
   AtlasPermissions?:{requestLocationPermission():Promise<{granted:boolean}>};
 }
 const NativeTracking=registerPlugin<NonNullable<TrackingPlugins["ExpeditionTracking"]>>("ExpeditionTracking");
-const NativePermissions=registerPlugin<NonNullable<TrackingPlugins["AtlasPermissions"]>>("AtlasPermissions");
+import {atlasPermissions as NativePermissions} from "@/lib/native/permissions";
 function getCapacitorPlugins():TrackingPlugins|null {
   return Capacitor.getPlatform()==="android"?{ExpeditionTracking:NativeTracking,AtlasPermissions:NativePermissions}:null;
 }

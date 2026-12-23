@@ -70,3 +70,13 @@ test("aggregate CSS coverage prevents loading duplicate page styles", () => {
     ).includes("__atlasLoadStyles"),
   );
 });
+
+import {assertMobileInputs} from '../../scripts/mobile-assets.mjs';
+test('mobile graph denies server-only modules and standalone Finance denies unrelated pages',()=>{
+ for(const route of ['src/lib/account/credential-vault.ts','src/lib/account/atlas-ai-quota.ts','src/lib/prisma.ts','src/app/api/account/[action]/route.ts']){
+  for(const finance of [false,true])assert.throws(()=>assertMobileInputs({[route]:{}},finance),/Server-only/);
+ }
+ assert.throws(()=>assertMobileInputs({'src/app/secret/gallery/page.tsx':{}},true),/Unrelated page/);
+ assert.doesNotThrow(()=>assertMobileInputs({'src/app/secret/gallery/page.tsx':{}},false));
+ assert.doesNotThrow(()=>assertMobileInputs({'src/lib/account/atlas-ai-policy.ts':{},'src/lib/account/native-client.ts':{}},true));
+});

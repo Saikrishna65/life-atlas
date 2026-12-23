@@ -2,7 +2,7 @@
 import Link from "next/link";
 import FinanceCompanion from "./FinanceCompanion";
 import { videoWebHref } from "@/lib/video/routes";
-import { Capacitor, registerPlugin } from "@capacitor/core";
+import { Capacitor } from "@capacitor/core";
 import { appServiceUrl } from "@/lib/appNetwork";
 import {
   useCallback,
@@ -28,9 +28,7 @@ import {
   type CompanionStatus,
 } from "@/lib/companion-apps/catalogue";
 import "./atlas-apps.css";
-const shortcuts = registerPlugin<{
-  pinModuleShortcut(options: { module: string }): Promise<{ supported: boolean; requested: boolean; updated?: boolean }>;
-}>("AtlasPermissions");
+import {atlasPermissions as shortcuts} from "@/lib/native/permissions";
 const builtInApps = [
   { id: "finance", title: "Atlas Finance", description: "Your spending, shared expenses and monthly review." },
   { id: "music", title: "Atlas Music", description: "Your library, playlists and listening." },

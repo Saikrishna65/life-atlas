@@ -1,6 +1,5 @@
 import {
   Capacitor,
-  registerPlugin,
   type PluginListenerHandle,
 } from "@capacitor/core";
 export type ActivationMode = "microphone" | "google-bridge" | "off";
@@ -28,7 +27,7 @@ export interface ActivationStatus {
   averageHandoffMs: number;
   listeningMs: number;
 }
-interface ActivationPlugin {
+export interface ActivationPlugin {
   getActivationStatus(): Promise<ActivationStatus>;
   setActivationMode(input: {
     mode: ActivationMode;
@@ -48,7 +47,7 @@ interface ActivationPlugin {
     callback: () => void,
   ): Promise<PluginListenerHandle>;
 }
-const native = registerPlugin<ActivationPlugin>("AtlasWakeWord");
+import {wakeWordNative as native} from "./native-plugin";
 export const activationSupported = () =>
   Capacitor.getPlatform() === "android" &&
   Capacitor.isPluginAvailable("AtlasWakeWord");

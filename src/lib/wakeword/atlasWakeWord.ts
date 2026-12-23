@@ -1,4 +1,4 @@
-import { Capacitor, registerPlugin, type PluginListenerHandle } from "@capacitor/core";
+import { Capacitor, type PluginListenerHandle } from "@capacitor/core";
 
 export interface WakeWordModelInfo {
   modelId: string;
@@ -355,7 +355,7 @@ export interface AtlasWakeWordNativePlugin {
   ): Promise<PluginListenerHandle>;
 }
 
-const NativePlugin = registerPlugin<AtlasWakeWordNativePlugin>("AtlasWakeWord");
+import {wakeWordNative as NativePlugin} from "./native-plugin";
 
 export const DEFAULT_UNAVAILABLE_MODEL: WakeWordModelInfo = {
   modelId: "unavailable_web_preview",

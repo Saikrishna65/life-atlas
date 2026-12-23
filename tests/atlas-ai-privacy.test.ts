@@ -51,3 +51,21 @@ test("Pacific day resets account for daylight saving and paid reservation is non
  assert.equal(reserveMicros("gemini",100,100),0);
  assert.ok(reserveMicros("carina",100,100)>0);
 });
+
+test("budget reserves above published uncached model prices",()=>{
+ assert.ok(reserveMicros("glm",1000,1300)>=1000*1.10+1300*3.50);
+ assert.ok(reserveMicros("carina",1000,1400)>=1000*.05+1400*.20);
+});
+test("private task must be a literal string",()=>{
+ assert.throws(()=>parseAIQuery({task:["finance"],consent:"compactifai-v1",text:"test"}));
+});
+test("cancelled request after quota reservation releases lease and never contacts provider",async()=>{
+ const controller=new AbortController();let released=0,calls=0;
+ await assert.rejects(runAtlasAI("owner",{...guide,allowPaidFallback:true},{...options,signal:controller.signal,reserve:async()=>{controller.abort();return async()=>{released++;};},fetcher:async()=>{calls++;throw Error("unexpected call");}}),{name:"AbortError"});
+ assert.equal(calls,0);assert.equal(released,1);
+});
+test("cancellation during optional paid fallback never becomes a false successful offline answer",async()=>{
+ const controller=new AbortController();let calls=0;
+ await assert.rejects(runAtlasAI("owner",{...guide,allowPaidFallback:true},{...options,signal:controller.signal,fetcher:async()=>{calls++;if(calls===1)return new Response(null,{status:429});controller.abort();throw controller.signal.reason;}}),{name:"AbortError"});
+ assert.equal(calls,2);
+});

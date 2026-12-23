@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState, useRef } from "react";
-import { Capacitor, registerPlugin } from "@capacitor/core";
+import { Capacitor } from "@capacitor/core";
 import { Modal } from "@/components/world/primitives";
 import { R2, bytes, storageError } from "@/lib/r2/native";
 import {
@@ -14,9 +14,7 @@ import {
 } from "@/lib/gallery/store";
 import PerformanceDetails from "@/components/performance/PerformanceDetails";
 import { useGalleryBack } from "@/lib/gallery/navigation";
-const launcher = registerPlugin<{
-  pinGalleryShortcut(): Promise<{ supported: boolean; requested: boolean; updated?: boolean }>;
-}>("AtlasPermissions");
+import {atlasPermissions as launcher} from "@/lib/native/permissions";
 export default function GalleryManagePanel({
   onClose,
   onLarge,

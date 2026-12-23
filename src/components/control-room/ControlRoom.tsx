@@ -24,8 +24,7 @@ const names:Record<string,string>={trips:'Atlas Trips',music:'Atlas Music',finan
 const sections=['overview','files','cloud','storage','access','security','icons'] as const;
 type Tab=typeof sections[number];
 function download(blob:Blob,name:string){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000);}
-interface AudioPermission {supported:boolean;granted:boolean;state:string;}
-const permissions=registerPlugin<{getAudioPermission():Promise<AudioPermission>;requestAudioPermission():Promise<AudioPermission>;openAppSettings():Promise<unknown>}>('AtlasPermissions');
+import {atlasPermissions as permissions,type AudioPermission} from "@/lib/native/permissions";
 const bank=registerPlugin<{isNotificationAccessGranted():Promise<{granted:boolean}>;requestNotificationAccess():Promise<unknown>;getTrackingStatus():Promise<{enabled:boolean}>;setTrackingEnabled(options:{enabled:boolean}):Promise<unknown>}>('KotakNotificationTracker');
 export default function ControlRoom(){
  const router=useRouter(),params=useSearchParams(),value=params.get('tab'),tab:Tab=sections.includes(value as Tab)?value as Tab:'overview';

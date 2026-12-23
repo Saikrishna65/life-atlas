@@ -3,7 +3,7 @@ import { compile } from "@tailwindcss/node";
 import { Scanner } from "@tailwindcss/oxide";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { lazyStyles, staticBytes } from "./mobile-assets.mjs";
+import { lazyStyles, staticBytes, assertMobileInputs } from "./mobile-assets.mjs";
 const root = process.cwd();
 const financeOnly = process.env.ATLAS_FINANCE_ONLY === "1";
 const output = path.join(root, financeOnly ? "finance-dist" : "mobile-dist");
@@ -88,6 +88,7 @@ const result = await build({
     },
   ],
 });
+assertMobileInputs(result.metafile.inputs, financeOnly);
 // Link the compiler's aggregate CSS once. Do not install duplicate copies for
 // each lazy page. If a future build emits additional sources, load those before
 // resolving that lazy entry instead of leaving an unstyled screen.

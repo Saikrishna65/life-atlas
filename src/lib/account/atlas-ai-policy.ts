@@ -24,7 +24,7 @@ export function parseAIQuery(input:unknown):AIQuery{
   if(!keys(r,["task","place","detail","allowPaidFallback"])||typeof r.place!=="string"||!Object.hasOwn(PUBLIC_PLACES,r.place)||!(r.detail==="standard"||r.detail==="deep")||typeof r.allowPaidFallback!=="boolean")throw Error("Choose a public destination.");
   return {task:r.task,place:r.place as PlaceId,detail:r.detail,allowPaidFallback:r.allowPaidFallback};
  }
- if(!["finance","chat","travel-story","itinerary"].includes(String(r.task))||!keys(r,["task","text","consent","totals"])||r.consent!=="compactifai-v1"||typeof r.text!=="string"||!r.text.trim()||r.text.length>2000)throw Error("Explicit private AI consent is required.");
+ if(typeof r.task!=="string"||!["finance","chat","travel-story","itinerary"].includes(r.task)||!keys(r,["task","text","consent","totals"])||r.consent!=="compactifai-v1"||typeof r.text!=="string"||!r.text.trim()||r.text.length>2000)throw Error("Explicit private AI consent is required.");
  const privateTask=r.task as PrivateQuery["task"];
  const result:PrivateQuery={task:privateTask,consent:"compactifai-v1",text:r.text.trim()};
  if(r.totals!==undefined){

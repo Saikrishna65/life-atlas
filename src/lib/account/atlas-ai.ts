@@ -24,16 +24,19 @@ function cooldown(response:Response){
  return raw&&Number.isFinite(seconds)&&seconds>=0?Math.min(86400000,Math.max(1000,seconds*1000)):Number.isFinite(date)?Math.min(86400000,Math.max(1000,date-Date.now())):response.status===429?60000:response.status===503?2000:0;
 }
 async function call(subject:string,query:AIQuery,provider:ModelProvider,options:Options):Promise<AIAnswer>{
+ options.signal?.throwIfAborted();
  const free=provider==="gemini";
  if(free&&query.task!=="public-guide")throw Error("Private data cannot use Gemini.");
  if(free&&!(options.geminiEnabled??(process.env.ATLAS_GEMINI_FREE_ENABLED==="true"&&process.env.ATLAS_GEMINI_UNBILLED_CONFIRMED==="true")))throw Error("Gemini not enabled.");
  if(!free&&!(options.enabled??(process.env.ATLAS_AI_ENABLED==="true"&&process.env.ATLAS_COMPACTIFAI_ZDR_CONFIRMED==="true")))throw Error("Private AI not enabled.");
  const key=options.key?await options.key(subject,provider):(await loadCredential(subject,free?"geminiFree":"compactifai"))?.apiKey;
  if(!key)throw Error("Provider not configured.");
+ options.signal?.throwIfAborted();
  const {system,text,maxOutput}=promptFor(query);
  const release=await (options.reserve??reserveInference)(subject,provider,inputUpper(system,text),maxOutput);
  let wait=0;
  try{
+  options.signal?.throwIfAborted();
   const signal=AbortSignal.any([AbortSignal.timeout(20000),...(options.signal?[options.signal]:[])]);
   const result=await (options.fetcher??fetch)(free?"https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent":"https://api.compactif.ai/v1/chat/completions",{
    method:"POST",headers:{"Content-Type":"application/json",...(free?{"x-goog-api-key":key}:{Authorization:"Bearer "+key})},
@@ -53,6 +56,7 @@ export async function runAtlasAI(subject:string,input:unknown,options:Options={}
  // Key is finite public catalogue ID and model, never arbitrary input or account identity.
  const key="guide-v1:"+query.place+":"+provider;
  const cached=await (options.cacheGet??cacheGet)(key).catch(()=>null);
+ options.signal?.throwIfAborted();
  if(cached)return {answer:cached,provider,privacy:"public",cached:true};
  try{
   let result:AIAnswer;
@@ -68,7 +72,7 @@ export async function runAtlasAI(subject:string,input:unknown,options:Options={}
  }catch{
   options.signal?.throwIfAborted();
   if(provider==="gemini"&&query.allowPaidFallback){
-   try{return await call(subject,query,"carina",options);}catch{/* local fallback */}
+   try{return await call(subject,query,"carina",options);}catch{options.signal?.throwIfAborted();/* local fallback */}
   }
   return offlineAnswer;
  }

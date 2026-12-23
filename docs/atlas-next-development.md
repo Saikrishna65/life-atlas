@@ -55,3 +55,6 @@ Personal, offline-first Atlas and separate Finance app; do not expand into a gen
 ## Speed-first voice and existing Google setup
 - Owner prefers responsiveness over neural expressiveness: default to installed offline Android TTS, prioritizing locale and reported latency before quality. Retain adaptive prosody and manual voice choice. Kokoro remains optional, never auto-selected, excluded from the normal APK. Device-measured first-audio latency remains unverified.
 - Owner confirms Google authentication was already configured and an APK built on 22 December. Reuse that project, web OAuth client, existing signing identity and server credentials; do not recreate them. Check whether Android OAuth clients already match the actual package/signing SHA-1 and verify the current backend native OAuth migration and flag before enabling Credential Manager. Previous APK success does not establish that this newer native path works.
+
+## Dual-APK preflight — 23 December
+See [release checkpoint and remaining device/backend gates](qa/atlas-dual-apk-preflight-20261223.md). No new APK or production deployment.
