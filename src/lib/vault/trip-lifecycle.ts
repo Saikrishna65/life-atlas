@@ -12,6 +12,20 @@ export function tripDates(trip: TripRecord, start: string, end: string) {
   if (trip.finance?.confirmation === "going") throw Error("Review the timing in travel payment settings first.");
   return { ...scheduleFields({ ...tripScheduleInput(trip), start, end }), status: trip.status === "ACTIVE" ? "ACTIVE" as const : "PLANNING" as const };
 }
+/** Historical dates are optional; no fictional travel times or expense windows. */
+export function pastTripFields(start: string, end: string, today: string) {
+  const date = (v: string) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || !Number.isFinite(Date.parse(v+"T00:00:00Z")) || new Date(v+"T00:00:00Z").toISOString().slice(0,10)!==v) throw Error("Choose a valid date.");
+    if (v > today) throw Error("Past trips cannot have future dates.");
+    return v+"T00:00:00.000Z";
+  };
+  if(end&&!start)throw Error("Choose a start date before adding an end date.");
+  if(start&&end&&end<start)throw Error("End date must be on or after the start date.");
+  return {status:"COMPLETED" as const,startDate:start?date(start):"",endDate:end?date(end):undefined};
+}
+export function localCalendarDay(now = new Date()) {
+  return [now.getFullYear(),String(now.getMonth()+1).padStart(2,"0"),String(now.getDate()).padStart(2,"0")].join("-");
+}
 export const storyQuestions = [
   "What made this trip special?",
   "Which places did you actually visit?",

@@ -1450,14 +1450,15 @@ public class R2StoragePlugin extends Plugin {
     try {
       guard();
       Intent intent;
-      if ("photos".equals(call.getString("picker")) && Build.VERSION.SDK_INT >= 33) {
+      boolean imagesOnly = "images".equals(call.getString("picker")) || "image-documents".equals(call.getString("picker"));
+      if (("images".equals(call.getString("picker")) || "photos".equals(call.getString("picker"))) && Build.VERSION.SDK_INT >= 33) {
         intent = new Intent(MediaStore.ACTION_PICK_IMAGES);
-        intent.setType("*/*");
+        intent.setType(imagesOnly ? "image/*" : "*/*");
         intent.putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, 20);
       } else {
         intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.setType("*/*");
+        intent.setType(imagesOnly ? "image/*" : "*/*");
         intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
         intent.addFlags(
             Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
@@ -1487,9 +1488,15 @@ public class R2StoragePlugin extends Plugin {
             for (int i = 0; i < data.getClipData().getItemCount(); i++)
               uris.add(data.getClipData().getItemAt(i).getUri());
           } else if (data.getData() != null) uris.add(data.getData());
+          boolean imagesOnly = "images".equals(call.getString("picker")) || "image-documents".equals(call.getString("picker"));
+          java.util.Set<String> seen = new java.util.HashSet<>();
           for (Uri uri : uris) {
             if (!"content".equals(uri.getScheme())) continue;
-            String id = UUID.randomUUID().toString();
+            String mime = getContext().getContentResolver().getType(uri);
+            if (imagesOnly && (mime == null || !mime.startsWith("image/"))) continue;
+            // Stable within the encrypted native selection store, not a public media ID.
+            String id = imagesOnly ? UUID.nameUUIDFromBytes(("atlas-trip-image:" + uri).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString() : UUID.randomUUID().toString();
+            if (!seen.add(id)) continue;
             selections.put(id, uri);
             boolean persistent = true;
             try {
@@ -1517,7 +1524,6 @@ public class R2StoragePlugin extends Plugin {
             }
             if (R2Policy.recoveryMaterial(name, null))
               throw new R2Exception("RECOVERY_FILE_NOT_MEDIA");
-            String mime = getContext().getContentResolver().getType(uri);
             JSONObject item =
                 new JSONObject()
                     .put("id", id)

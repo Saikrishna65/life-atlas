@@ -97,13 +97,14 @@ public class AtlasLocalAIPlugin extends Plugin {
                       getContext(),
                       status -> {
                         ttsReady = status == TextToSpeech.SUCCESS;
-                        emit("idle", null, null);
                       });
               tts.setOnUtteranceProgressListener(
                   new UtteranceProgressListener() {
                     @Override
                     public void onStart(String id) {
-                      if (id.equals(activeUtterance)) emit("speaking", null, null);
+                      getActivity().runOnUiThread(() -> {
+                        if (id.equals(activeUtterance)) emit("speaking", null, null);
+                      });
                     }
 
                     @Override
@@ -190,7 +191,9 @@ public class AtlasLocalAIPlugin extends Plugin {
     focus = null;
   }
 
-  private void stopInternal() {
+  private void stopInternal() { stopInternal(true); }
+
+  private void stopInternal(boolean notify) {
     voiceEpoch++;
     activeUtterance = null;
     if (recognizer != null) {
@@ -200,7 +203,7 @@ public class AtlasLocalAIPlugin extends Plugin {
     }
     if (tts != null) tts.stop();
     releaseFocus();
-    emit("idle", null, null);
+    if (notify) emit("idle", null, null);
   }
 
   private JSObject inferenceJson(org.json.JSONObject value) {
@@ -343,7 +346,6 @@ public class AtlasLocalAIPlugin extends Plugin {
 
   @PluginMethod
   public void listen(PluginCall call) {
-    voiceRequestId = call.getString("requestId", "");
     if (!recognitionAvailable()) {
       call.reject(
           "On-device speech recognition is unavailable. Online recognition will not be used.");
@@ -385,6 +387,7 @@ public class AtlasLocalAIPlugin extends Plugin {
                 return;
               }
               stopInternal();
+              voiceRequestId = call.getString("requestId", "");
               if (!recognitionAvailable() || Build.VERSION.SDK_INT < 31) {
                 call.reject("Offline recognition unavailable.");
                 return;
@@ -434,7 +437,7 @@ public class AtlasLocalAIPlugin extends Plugin {
                       @Override
                       public void onError(int code) {
                         if (epoch != voiceEpoch) return;
-                        stopInternal();
+                        stopInternal(false);
                         emit(
                             "error",
                             null,
@@ -449,7 +452,7 @@ public class AtlasLocalAIPlugin extends Plugin {
                         ArrayList<String> results =
                             b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                         String text = results == null || results.isEmpty() ? "" : results.get(0);
-                        stopInternal();
+                        stopInternal(false);
                         emit("idle", text, null);
                       }
 
@@ -490,6 +493,7 @@ public class AtlasLocalAIPlugin extends Plugin {
                 return;
               }
               stopInternal();
+              voiceRequestId = call.getString("requestId", "");
               Voice voice = offlineVoice();
               if (voice == null) {
                 call.reject(

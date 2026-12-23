@@ -319,7 +319,7 @@ interface R2Plugin {
     keys: string[];
   }): Promise<{ deleted: string[] }>;
   pickMedia(input: {
-    picker: "photos" | "documents";
+    picker: "photos" | "documents" | "images" | "image-documents";
   }): Promise<{ files: SelectedMedia[] }>;
   getSelectionPreview(input: { id: string }): Promise<{ thumbnail: string }>;
   getObjectPreview(input: {

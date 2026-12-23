@@ -51,7 +51,7 @@ interface AtlasNativePlugin {
     reason: string;
   }>;
   listen(options: { requestId: string }): Promise<void>;
-  speak(options: { text: string }): Promise<void>;
+  speak(options: { text: string; requestId?: string }): Promise<void>;
   stopVoice(): Promise<void>;
   addListener(
     event: "token" | "voice",

@@ -56,7 +56,7 @@ export function useTripVault() {
       };
 
       newTrip.finance =
-        newTrip.finance || defaultTripSettings(newTrip) || undefined;
+        newTrip.finance || (newTrip.status === "COMPLETED" || newTrip.status === "ARCHIVED" ? undefined : defaultTripSettings(newTrip) || undefined);
       const saved = await saveTrip(newTrip);
       notifyVaultChange();
       return saved;

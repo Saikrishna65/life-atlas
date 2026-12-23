@@ -21,5 +21,15 @@ export function addPlaceFiles(tripId:string,placeId:string,files:SelectedMedia[]
  const next=places.map(p=>p.id===placeId?{...p,files:[...new Map([...p.files,...files].map(f=>[f.id,f])).values()]}:p);
  if(next.reduce((sum,p)=>sum+p.files.length+p.publishedMedia.length,0)>TRIP_PUBLIC_MEDIA_LIMIT)throw Error('This trip supports up to 250 public photos and videos.');return next;
 });}
+/** The story flow selects still images only and retains durable Android grants. */
+export function selectStoryPhotos(places:TripWebsitePlace[],placeId:string,files:SelectedMedia[]) {
+ const images=files.filter(f=>f.mimeType.startsWith("image/"));
+ if(!images.length)return [];
+ if(images.some(f=>!f.persistent))throw Error("Android could not keep access to a selected photo. Pick photos stored on your device and try again.");
+ const other=new Set(places.filter(p=>p.id!==placeId).flatMap(p=>p.files.map(f=>f.id)));
+ const unique=[...new Map(images.filter(f=>!other.has(f.id)).map(f=>[f.id,f])).values()];
+ if(!unique.length)throw Error("These photos are already assigned to another place.");
+ return unique;
+}
 export function rememberPlaceTransfer(tripId:string,placeId:string,fileId:string,transferId:string){return editTripPlaces(tripId,places=>places.map(p=>p.id===placeId?{...p,transferIds:{...p.transferIds,[fileId]:transferId}}:p));}
 export function rememberPlacePublication(tripId:string,placeId:string,fileId:string,item:PublishedMedia){return editTripPlaces(tripId,places=>places.map(p=>p.id===placeId?{...p,files:p.files.filter(f=>f.id!==fileId),publishedMedia:[...p.publishedMedia.filter(m=>m.id!==item.id),item]}:p));}

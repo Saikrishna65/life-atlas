@@ -53,6 +53,24 @@ try{
  await page.getByRole("textbox",{name:"Public title"}).waitFor();
  assert.equal(await page.getByRole("textbox",{name:"Public title"}).inputValue(),"Private draft QA");
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+ await page.goto(origin+"/secret/vault");
+ await page.getByRole("link",{name:"Add a past trip",exact:true}).click();
+ await page.getByRole("textbox",{name:"Destination"}).fill("Old journey QA");
+ await page.getByRole("button",{name:"Create memory"}).click();
+ await page.getByRole("heading",{name:"Tell your story."}).waitFor();
+ await page.getByRole("button",{name:"Continue without photos"}).waitFor();
+ await page.goto(origin+"/secret/vault");
+ await page.getByRole("button",{name:"Memories"}).click();
+ await page.getByRole("heading",{name:"Old journey QA"}).waitFor();
+ await page.goto(origin+"/secret/control-room");
+ await page.getByRole("heading",{name:"Settings",exact:true}).waitFor();
+ assert.equal(await page.getByRole("button",{name:/Legacy backup & sync/}).isVisible(),false);
+ await page.getByText("Advanced settings",{exact:true}).click();
+ await page.getByRole("button",{name:/File manager/}).click();
+ await page.getByRole("heading",{name:"Your files",exact:true}).waitFor();
+ await page.goBack();await page.getByRole("heading",{name:"Settings",exact:true}).waitFor();
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+ await page.screenshot({path:"work/qa-trip-lifecycle/settings.png",fullPage:true});
  assert.deepEqual(errors,[]);
  console.log("PASS offline place creation, dates, shelf classification, completion, skipped interview questions, persisted review, explicit publication confirmation and no mobile overflow; no external requests were permitted.");
 }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}

@@ -1,7 +1,7 @@
 "use client";
 import {useState} from "react";
 import Link from "next/link";
-import {useParams,useRouter} from "next/navigation";
+import {useParams,useRouter,useSearchParams} from "next/navigation";
 import {ArrowRight,Bookmark,CalendarDays,Check,MapPin,PenLine,Sparkles,Map,Ticket,Wallet,CheckSquare,Images,Route} from "lucide-react";
 import {useTripVault,notifyVaultChange} from "@/lib/vault/useTripVault";
 import {getTrip,patchTripFields} from "@/lib/vault/storage";
@@ -16,7 +16,8 @@ import {assignedTripId} from "@/lib/finance/trips/policy";
 import {IndexedDBUnitOfWork} from "@/lib/finance/storage/indexeddb/unitOfWork";
 export default function TripOverview(){
  const id=String(useParams().tripId||""),router=useRouter(),{trips,isLoading,deleteTrip}=useTripVault(),trip=trips.find(t=>t.id===id);
- const [editing,setEditing]=useState(false),[dates,setDates]=useState(false),[story,setStory]=useState(false),[busy,setBusy]=useState(false),[problem,setProblem]=useState("");
+ const params=useSearchParams();
+ const [editing,setEditing]=useState(false),[dates,setDates]=useState(false),[story,setStory]=useState(params.get("story")==="1"),[busy,setBusy]=useState(false),[problem,setProblem]=useState("");
  if(isLoading)return <p className="at-message" role="status">Opening your trip…</p>;
  if(!trip)return <p className="at-message">Trip not found. <Link href="/secret/vault">Return to trips</Link></p>;
  const shelf=tripShelf(trip),base=`/secret/vault/${id}`,schedule=tripScheduleInput(trip);
@@ -44,7 +45,7 @@ export default function TripOverview(){
  {problem&&<p role="alert" className="tv-error">{problem}</p>}
  </section>
  {shelf==="Memories"&&story&&<TripStory key={id} trip={trip}/>}
- <details className="at-glass" open={["ACTIVE","PAUSED"].includes(trip.liveExpedition?.status||"")||undefined}><summary>Trip tools & saved details</summary>{shelf!=="Saved"&&<LiveExpeditionTracker tripId={id} tripDestination={trip.destination} travelStyle={trip.travelStyle}/>}<div className="at-details-links">{[{key:"plan",label:"Plan",Icon:Map},{key:"bookings",label:"Bookings",Icon:Ticket},{key:"money",label:"Trip spending",Icon:Wallet},{key:"checklist",label:"Checklist",Icon:CheckSquare},{key:"memories",label:"Private memories",Icon:Images},{key:"routes",label:"Route recording",Icon:Route}].map(({key,label,Icon})=><Link href={base+"/"+key} key={key}><Icon size={18}/>{label}</Link>)}</div><button className="at-danger" disabled={busy} onClick={()=>{if(confirm("Delete this local trip and its plans? Existing public website copies and original media are not removed."))void run(async()=>{await deleteTrip(id);router.push("/secret/vault");});}}>Delete local trip</button></details>
+ <details className="at-glass" open={["ACTIVE","PAUSED"].includes(trip.liveExpedition?.status||"")||undefined}><summary>Trip tools & saved details</summary>{shelf==="Upcoming"&&<LiveExpeditionTracker tripId={id} tripDestination={trip.destination} travelStyle={trip.travelStyle}/>}<div className="at-details-links">{[{key:"plan",label:"Plan",Icon:Map},{key:"bookings",label:"Bookings",Icon:Ticket},{key:"money",label:"Trip spending",Icon:Wallet},{key:"checklist",label:"Checklist",Icon:CheckSquare},{key:"memories",label:"Private memories",Icon:Images},{key:"routes",label:"Route recording",Icon:Route}].map(({key,label,Icon})=><Link href={base+"/"+key} key={key}><Icon size={18}/>{label}</Link>)}</div><button className="at-danger" disabled={busy} onClick={()=>{if(confirm("Delete this local trip and its plans? Existing public website copies and original media are not removed."))void run(async()=>{await deleteTrip(id);router.push("/secret/vault");});}}>Delete local trip</button></details>
  {editing&&<TripSheet title="Edit destination" onClose={()=>setEditing(false)}><TripEditor trip={trip} onSaved={()=>setEditing(false)}/></TripSheet>}
  </div>;
 }

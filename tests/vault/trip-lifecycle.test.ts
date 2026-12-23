@@ -42,3 +42,27 @@ test("stale status changes cannot overwrite concurrent publication fields",async
  assert.equal((await getTrip(original.id))?.publishedSlug,"public-post");
  assert.equal((await getTrip(original.id))?.status,"DRAFT");
 });
+
+test("old journeys go directly into Memories and never invent missing dates",async()=>{
+ const {pastTripFields}=await import("../../src/lib/vault/trip-lifecycle");
+ const fields=pastTripFields("","","2026-12-23");
+ assert.equal(fields.startDate,"");assert.equal(fields.endDate,undefined);
+ const saved=await saveTrip({...fixture("old-unknown"),...fields});
+ assert.equal(tripShelf(saved),"Memories");
+ const payload=websitePayload(saved,[],[],{memoryIds:[]});
+ assert.equal(payload.startDate,undefined);assert.equal(payload.endDate,undefined);
+ assert.equal(saved.finance,undefined);
+ assert.deepEqual(pastTripFields("2021-02-03","2021-02-04","2026-12-23"),{status:"COMPLETED",startDate:"2021-02-03T00:00:00.000Z",endDate:"2021-02-04T00:00:00.000Z"});
+ for(const [a,b] of [["2027-01-01",""],["2021-02-30",""],["2021-02-04","2021-02-03"],["","2021-02-04"]])assert.throws(()=>pastTripFields(a,b,"2026-12-23"));
+});
+
+test("story photo selection rejects revoked grants, excludes nonphotos and duplicate place assignments",async()=>{
+ const {selectStoryPhotos}=await import("../../src/lib/studio/trip-places");
+ const photo={id:"image-a",name:"photo.jpg",size:123,persistent:true,mimeType:"image/jpeg"};
+ const other={id:"other",name:"Another place",files:[photo],transferIds:{},publishedMedia:[]};
+ const second={...photo,id:"image-b"};
+ assert.deepEqual(selectStoryPhotos([other],"target",[photo,second,second,{...photo,id:"video",mimeType:"video/mp4"}]),[second]);
+ assert.deepEqual(selectStoryPhotos([],"target",[]),[]);
+ assert.throws(()=>selectStoryPhotos([other],"target",[photo]),/already assigned/);
+ assert.throws(()=>selectStoryPhotos([],"target",[{...photo,persistent:false}]),/keep access/);
+});
