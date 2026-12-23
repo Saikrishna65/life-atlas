@@ -419,7 +419,7 @@ test("Phase 3 Memory enforces turn caps, explicit approval, and rejects secrets;
   assert.match(seriousPrompt, /do NOT joke, tease/i);
 });
 
-test("Phase 3 Hybrid Router uses consented native Cloud AI path and returns null cleanly when disabled or failing", async () => {
+test("Legacy direct cloud inference stays disabled even with old consent", async () => {
   const session = getOrCreateSessionMemory("s-router-1");
   const blocked = await routeGenerativeReply({
     userText: "Recommend a peaceful hill station",
@@ -428,6 +428,7 @@ test("Phase 3 Hybrid Router uses consented native Cloud AI path and returns null
   });
   assert.equal(blocked, null);
 
+  let cloudCalled = false;
   const mockedCloud = await routeGenerativeReply(
     {
       userText: "Recommend a peaceful hill station",
@@ -437,11 +438,11 @@ test("Phase 3 Hybrid Router uses consented native Cloud AI path and returns null
     },
     {
       runtimeStatusFn: async () => ({ available: false, reason: "none", engine: "none" }),
-      secureCloudFn: async () => ({ ok: true, provider: "gemini", replyText: "Try Shoja or Tirthan Valley for quiet pines." }),
+      secureCloudFn: async () => { cloudCalled = true; return { ok: true, provider: "gemini", replyText: "Unexpected" }; },
     }
   );
-  assert.equal(mockedCloud?.source, "llm.cloud.gemini");
-  assert.match(mockedCloud?.text ?? "", /Tirthan Valley/);
+  assert.equal(mockedCloud, null);
+  assert.equal(cloudCalled, false);
 
   const failingCloud = await routeGenerativeReply(
     {

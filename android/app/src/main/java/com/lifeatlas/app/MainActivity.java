@@ -61,6 +61,7 @@ public class MainActivity extends BridgeActivity {
             registerPlugin(AtlasFileExportPlugin.class);
             registerPlugin(KotakNotificationTrackerPlugin.class);
             registerPlugin(FinanceAccountPlugin.class);
+            registerPlugin(FinanceInsightsPlugin.class);
         } else {
         registerPlugin(AtlasModelsPlugin.class);
         registerPlugin(AtlasLocalAIPlugin.class);

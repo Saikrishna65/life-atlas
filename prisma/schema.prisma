@@ -287,3 +287,30 @@ model AccountCredential {
   updatedAt  DateTime @default(now()) @updatedAt
   @@id([ownerId, provider])
 }
+
+// AI accounting only: no prompts, responses, trip records or financial data.
+model AtlasInferenceReservation {
+  id String @id
+  ownerId String
+  provider String
+  createdAt DateTime @default(now())
+  inputUpper Int
+  reservedMicros Int
+  @@index([provider, createdAt])
+  @@index([ownerId, createdAt])
+}
+
+// Global provider concurrency and cooldown, shared across Vercel instances.
+model AtlasInferenceGate {
+  provider String @id
+  leaseId String?
+  leaseUntil DateTime?
+  cooldownUntil DateTime?
+}
+
+// Public allowlisted destination output only. No owner, dates or preferences.
+model AtlasPublicGuideCache {
+  key String @id
+  answer String
+  expiresAt DateTime
+}

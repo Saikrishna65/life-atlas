@@ -1,6 +1,7 @@
 'use client';
 import {useEffect, useState} from 'react';
 import Link from 'next/link';
+import AtlasAIUsage from '@/components/control-room/AtlasAIUsage';
 import {Capacitor} from '@capacitor/core';
 import type {CloudAccount} from '@/lib/cloud-vault/protocol';
 import {CLOUD_SECTIONS} from '@/lib/cloud-vault/protocol';
@@ -60,6 +61,7 @@ export default function AccountPage() {
       {message&&<p role="status">{message}</p>}
       {error&&<p role="alert">{error}</p>}
     </section>
+    {!native&&status?.account&&<AtlasAIUsage/>}
     <p>Existing backups are preserved. Private R2 media and gallery recovery remain in Cloud Storage until their account migration is complete.</p>
   </main>;
 }

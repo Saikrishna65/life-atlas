@@ -31,9 +31,7 @@ import {
   atlasWakeWordBridge,
   classifyActiveWakeModel,
   EXPERIMENT_SCENARIOS,
-  getVoiceCloudStatusNative,
   isWakeWordNativeSupported,
-  saveVoiceCloudConfigNative,
   type AssistantRoleStatus,
   type OvernightTestReport,
   type VoiceSessionStatus,
@@ -41,14 +39,6 @@ import {
   type WakeWordDiagnosticReport,
   type WakeWordListeningStatus,
 } from "@/lib/wakeword/atlasWakeWord";
-import {
-  clearVoiceCloudConfigKey,
-  getVoiceCloudConfig,
-  getVoiceCloudConsent,
-  setVoiceCloudConfig,
-  setVoiceCloudConsent,
-  type CloudAiProvider,
-} from "@/lib/atlas-ai/voice-assistant";
 import { clearAtlasDemoData, seedAtlasDemoData } from "@/lib/atlas-ai/demo-seed";
 
 const SCENARIO_STATUS_OPTIONS = [
@@ -65,10 +55,6 @@ export default function HeyAtlasExperiment() {
   const [overnightReport, setOvernightReport] = useState<OvernightTestReport | null>(null);
   const [voiceSessionStatus, setVoiceSessionStatus] = useState<VoiceSessionStatus | null>(null);
   const [allowOnlineSpeech, setAllowOnlineSpeech] = useState(false);
-  const [cloudAiConsent, setCloudAiConsent] = useState(() => getVoiceCloudConsent());
-  const [cloudProvider, setCloudProvider] = useState<CloudAiProvider>(() => getVoiceCloudConfig().provider);
-  const [cloudApiKeyDraft, setCloudApiKeyDraft] = useState("");
-  const [hasSavedCloudKey, setHasSavedCloudKey] = useState(false);
   const [assistantRole, setAssistantRole] = useState<AssistantRoleStatus>({
     roleAvailable: false,
     roleHeld: false,
@@ -83,20 +69,18 @@ export default function HeyAtlasExperiment() {
 
   const refreshAll = useCallback(async () => {
     try {
-      const [nextStatus, nextReport, nextRole, nextOvernight, nextVoiceStatus, nextCloudStatus] = await Promise.all([
+      const [nextStatus, nextReport, nextRole, nextOvernight, nextVoiceStatus] = await Promise.all([
         atlasWakeWordBridge.getListeningStatus(),
         atlasWakeWordBridge.getDiagnosticReport(),
         atlasWakeWordBridge.getAssistantRoleStatus(),
         atlasWakeWordBridge.getOvernightReport(),
         atlasWakeWordBridge.getVoiceSessionStatus(),
-        getVoiceCloudStatusNative(),
       ]);
       setStatus(nextStatus);
       setReport(nextReport);
       setAssistantRole(nextRole);
       setOvernightReport(nextOvernight);
       setVoiceSessionStatus(nextVoiceStatus);
-      setHasSavedCloudKey(nextCloudStatus.hasCloudApiKey);
       setScenarioNotes((prev) => {
         const merged = { ...prev };
         for (const [key, val] of Object.entries(nextReport.scenarioResults || {})) {
@@ -748,94 +732,8 @@ export default function HeyAtlasExperiment() {
           </div>
 
           <div className="oc-rule">
-            <div>
-              <strong>Allow Cloud AI Conversation Fallback</strong>
-              <p>Off by default. Private vault data stays local; enables open-ended conversational answers when no local LLM is loaded.</p>
-            </div>
-            <input
-              type="checkbox"
-              checked={cloudAiConsent}
-              onChange={(e) => {
-                const next = e.target.checked;
-                setCloudAiConsent(next);
-                setVoiceCloudConsent(next);
-                void saveVoiceCloudConfigNative({
-                  cloudConsent: next,
-                  cloudProvider,
-                });
-                setNotice(next ? "Cloud AI consent enabled." : "Cloud AI consent disabled (offline-only).");
-              }}
-              disabled={busy}
-              aria-label="Allow Cloud AI Conversation Fallback"
-            />
+            <div><strong>Local voice assistant</strong><p>Direct cloud conversation is disabled. Account AI uses the separate privacy gateway.</p></div>
           </div>
-
-          {cloudAiConsent && (
-            <div style={{ padding: "12px 0", borderTop: "1px solid var(--oc-line)", display: "grid", gap: 8 }}>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                <label style={{ fontSize: "0.84rem" }}>
-                  Provider{" "}
-                  <select
-                    value={cloudProvider}
-                    onChange={(e) => {
-                      const p = e.target.value as CloudAiProvider;
-                      setCloudProvider(p);
-                      void setVoiceCloudConfig(p, cloudApiKeyDraft);
-                    }}
-                    style={{ marginLeft: 6 }}
-                  >
-                    <option value="gemini">Google Gemini (gemini-2.5-flash)</option>
-                    <option value="openai">OpenAI (gpt-4o-mini)</option>
-                  </select>
-                </label>
-                <input
-                  type="password"
-                  placeholder={hasSavedCloudKey ? "Key encrypted in Keystore — paste new key to replace" : "Paste personal Gemini or OpenAI API key"}
-                  value={cloudApiKeyDraft}
-                  onChange={(e) => setCloudApiKeyDraft(e.target.value)}
-                  style={{ flex: 1, minWidth: 220 }}
-                />
-                <button
-                  type="button"
-                  className="oc-secondary"
-                  disabled={busy || !cloudApiKeyDraft.trim()}
-                  onClick={() =>
-                    void (async () => {
-                      await setVoiceCloudConfig(cloudProvider, cloudApiKeyDraft);
-                      setCloudApiKeyDraft("");
-                      const st = await getVoiceCloudStatusNative();
-                      setHasSavedCloudKey(st.hasCloudApiKey);
-                      setNotice("Cloud AI key encrypted inside Android Keystore.");
-                    })()
-                  }
-                >
-                  Save Key
-                </button>
-                {hasSavedCloudKey && (
-                  <button
-                    type="button"
-                    className="oc-secondary"
-                    disabled={busy}
-                    onClick={() =>
-                      void (async () => {
-                        await clearVoiceCloudConfigKey();
-                        setCloudApiKeyDraft("");
-                        setHasSavedCloudKey(false);
-                        setNotice("Cleared saved Cloud AI key from Keystore.");
-                      })()
-                    }
-                  >
-                    Clear Key
-                  </button>
-                )}
-              </div>
-              <small style={{ color: "var(--oc-muted)" }}>
-                {hasSavedCloudKey
-                  ? "API key is encrypted in Android Keystore AES-256-GCM (never saved in localStorage)."
-                  : "Never stored in plaintext localStorage. Enter a personal key only if you want consented Cloud AI fallback."}
-              </small>
-            </div>
-          )}
 
           <div className="oc-actions" style={{ marginTop: 12 }}>
             <button

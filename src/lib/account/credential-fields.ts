@@ -1,5 +1,7 @@
 // Field names are public metadata; values are never persisted in browser storage.
 export const CREDENTIAL_PROVIDERS = {
+ compactifai:{label:'CompactifAI — private AI',fields:{apiKey:'API key'}},
+ geminiFree:{label:'Gemini — unbilled public-only project',fields:{apiKey:'API key'}},
  grok:{label:'Grok / xAI',fields:{apiKey:'API key'}},
  gemini:{label:'Google AI / Gemini',fields:{apiKey:'API key'}},
  openai:{label:'OpenAI',fields:{apiKey:'API key'}},

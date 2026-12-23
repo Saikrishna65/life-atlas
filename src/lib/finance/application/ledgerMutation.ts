@@ -154,6 +154,8 @@ export async function stageLedgerMutation<T>(
       "CONCURRENCY_CONFLICT",
     );
   await uow.commitLedgerChange(change);
+  // Alerts are an optional post-commit side effect, never a ledger failure.
+  if(typeof window!=="undefined")void import("./assistantNotifications").then(m=>m.notifyNewFinanceTransactions(uow,change)).catch(()=>{});
   if (typeof window !== "undefined")
     window.dispatchEvent(new Event("finance-ledger-updated"));
   return result;
