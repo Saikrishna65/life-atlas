@@ -27,3 +27,10 @@ Personal, offline-first Atlas and separate Finance app; do not expand into a gen
 2. Test signed APKs on Galaxy S25 FE: auth, backup, privacy, offline mic and voice, interruption/resume, upload and Bixby. Verify download-free core flows and no paid voice billing.
 3. Validate real account/provider setup only when user chooses to configure it. Use synthetic test data until verified.
 4. Final release candidate after device testing; no public deployment or publication without approval.
+
+## Second development checkpoint
+- Source: optional in-process Kokoro/Sherpa adapter with 11 documented English speaker IDs, default candidate Bella, offline speech formatting/prosody, memory-only audio, explicit digest-verified build assets; no paid voice API. Pack binaries and device benchmarks are still absent. See [neural voice setup](atlas-neural-voice.md).
+- Source: continuous half-duplex conversation, session/request matching, distinct natural-completion event, bounded timeouts, foreground/lock cleanup; no automatic microphone on Bixby deep link. Added `atlas://assistant` route without adding a module launcher. Samsung voice routing is device-dependent and remains unverified.
+- Source: opt-in EXIF grouping on selected photos, transient metadata, confirm/rename/discard suggestions. No automatic uploads. Explicit local AI trip plan (up to seven days), vetted shape and clear draft status; removed automatic legacy API transmission of personal itinerary.
+- Source: local weekly/monthly reviewed-ledger summaries; spending notification action opens a matching local transaction. Existing private commentary, recurrence, savings, forecast and public-only free-tier server controls remain in place.
+- Still requires native build/device tests, model acquisition/compatibility, real provider ZDR evidence, native Credential Manager Google auth (existing browser flow retained), clean-device recovery, process-death upload validation, comprehensive design/performance polish, and native Atlas account support distinct from the existing Finance-only session. No production change or billable requests.

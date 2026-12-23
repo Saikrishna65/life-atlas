@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { Capacitor, type PluginListenerHandle } from "@capacitor/core";
 import { App } from "@capacitor/app";
 import {speakFree} from "@/lib/atlas-ai/free-voice";
+import { ContinuousVoice } from "@/lib/atlas-ai/continuous-voice";
 import { VoiceSession } from "@/lib/atlas-ai/voice-session";
 import ModelManager from "@/components/secret/ModelManager";
 import { useMusicPlayer } from "@/lib/music/MusicPlayerContext";
@@ -103,6 +104,12 @@ function AtlasContent() {
   const unlocked = useRef(false);
   const opening = useRef<Promise<void> | null>(null);
   const voiceSession = useRef(new VoiceSession());
+  const conversationVoice = useRef(new ContinuousVoice());
+  const [continuous, setContinuous] = useState(false);
+  const voiceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const voiceHandler = useRef<(action:"answer"|"listen",token:number,text?:string)=>void>(()=>{});
+  const clearVoiceTimer = useCallback(()=>{if(voiceTimer.current)clearTimeout(voiceTimer.current);voiceTimer.current=null;},[]);
+  const stopContinuous = useCallback(()=>{conversationVoice.current.stop();clearVoiceTimer();setContinuous(false);},[clearVoiceTimer]);
   const [readReplies, setReadReplies] = useState(false);
   const controller = useRef<AbortController | null>(null);
   const [permissionState, setPermissionState] = useState(new Set<Permission>());
@@ -167,12 +174,13 @@ function AtlasContent() {
     setProposal(null);
   }, []);
   const stop = useCallback(() => {
+    stopContinuous();
     voiceSession.current.stop();
     controller.current?.abort();
     if (Capacitor.isPluginAvailable("AtlasLocalAI"))
       void AtlasNative.stopVoice().catch(() => {});
     setState("idle");
-  }, []);
+  }, [stopContinuous]);
   const lock = useCallback(() => {
     stop();
     opening.current = null;
@@ -260,6 +268,13 @@ function AtlasContent() {
         .catch(() => {});
       void AtlasNative.addListener("voice", (event) => {
         if (!alive || !unlocked.current) return;
+        const loop=conversationVoice.current;
+        if(loop.active){
+          const action=loop.event(event.requestId,event.state,event.text,event.completed);
+          if(action==="stop"){stopContinuous();setState("idle");if(event.error)setError(event.error);return;}
+          if(action==="answer"||action==="listen"){clearVoiceTimer();voiceHandler.current(action,loop.current,event.text);return;}
+          if(event.state==="idle"||event.state==="error")return;
+        }
         if (event.text && voiceSession.current.accept(event.requestId))
           setDraft(event.text.slice(0, 8000));
         if (event.error) setError(event.error);
@@ -285,6 +300,7 @@ function AtlasContent() {
       alive = false;
       document.removeEventListener("visibilitychange", hide);
       window.removeEventListener("pagehide", lock);
+      conversationVoice.current.stop();clearVoiceTimer();
       controller.current?.abort();
       unlocked.current = false;
       currentStore.lock();
@@ -296,7 +312,7 @@ function AtlasContent() {
         void AtlasNative.unload().catch(() => {});
       }
     };
-  }, [lock, unlock]);
+  }, [lock, unlock,clearVoiceTimer,stopContinuous]);
   useEffect(() => {
     if (!isWakeWordNativeSupported()) return;
     let alive = true;
@@ -404,8 +420,10 @@ function AtlasContent() {
     refresh();
     switchSession(id, "New conversation");
   }
-  async function send(regenerate = false) {
-    const text = draft.trim();
+  async function send(regenerate = false, transcript?:string, loopToken?:number) {
+    const text = (transcript??draft).trim();
+    const loop=conversationVoice.current;
+    if(loopToken!==undefined&&!loop.valid(loopToken))return;
     if ((!regenerate && !text) || !active) return;
     const sessionId = active;
     if (!regenerate) {
@@ -414,12 +432,14 @@ function AtlasContent() {
       refresh();
     }
     if (!runtime?.available) {
+      stopContinuous();
       setError(
         runtime?.reason ??
           "Local model unavailable. Your message was saved encrypted; no AI response was generated.",
       );
       return;
     }
+    if(loopToken!==undefined&&!loop.valid(loopToken))return;
     const abort = new AbortController();
     controller.current = abort;
     const context = assembleLocalContext(
@@ -428,7 +448,7 @@ function AtlasContent() {
       selectedMemories,
       regenerate,
     );
-    const prompt = context.prompt;
+    const prompt = context.prompt+(loopToken!==undefined?"\nFor this spoken conversation, reply in two or three natural sentences, without markdown or stage directions.":"");
     let output = "";
     setState("thinking");
     setStream("");
@@ -454,15 +474,21 @@ function AtlasContent() {
         unlocked.current &&
         output &&
         !abort.signal.aborted &&
-        readReplies &&
+        (readReplies || loopToken!==undefined) &&
         voice.speech
       ) {
         playerRef.current.pause();
-        await speakFree(output).catch((e) =>
-          setError(errorText(e)),
-        );
+        if(loopToken!==undefined){
+          const id=crypto.randomUUID();
+          if(loop.speak(loopToken,id)){
+            armVoiceTimeout(loopToken,120000);
+            setState("speaking");
+            try{await speakFree(output.slice(0,1600),id);}catch(e){stopContinuous();setError(errorText(e));}
+          }
+        }else await speakFree(output).catch((e)=>setError(errorText(e)));
       }
     } catch (e) {
+      if(loopToken!==undefined)stopContinuous();
       if (unlocked.current && output)
         await store.current.append(sessionId, {
           role: "assistant",
@@ -474,7 +500,8 @@ function AtlasContent() {
     } finally {
       if (controller.current === abort) controller.current = null;
       setStream("");
-      setState("idle");
+      if(!loop.active)setState("idle");
+      if(loopToken!==undefined&&(!output||abort.signal.aborted)&&loop.valid(loopToken))stopContinuous();
       refresh();
     }
   }
@@ -515,7 +542,33 @@ function AtlasContent() {
       refresh();
     }
   }
+  function armVoiceTimeout(token:number,ms:number){
+    clearVoiceTimer();voiceTimer.current=setTimeout(()=>{
+      if(conversationVoice.current.valid(token)){stop();setError("Voice session timed out. Tap Talk to start again.");}
+    },ms);
+  }
+  async function loopListen(token:number){
+    if(!conversationVoice.current.valid(token)||!unlocked.current||document.hidden)return;
+    await requireNativeTrust();
+    if(!conversationVoice.current.valid(token)||!unlocked.current||document.hidden)return;
+    const id=crypto.randomUUID();
+    if(!conversationVoice.current.listen(token,id))return;
+    playerRef.current.pause();setState("listening");armVoiceTimeout(token,30000);
+    await AtlasNative.listen({requestId:id});
+  }
+  voiceHandler.current=(action,token,text)=>{
+    const task=action==="answer"?async()=>{armVoiceTimeout(token,120000);await send(false,text,token);}:()=>loopListen(token);
+    void run(async()=>{try{await task();}catch(e){if(conversationVoice.current.valid(token))stop();throw e;}});
+  };
+  async function startContinuous(){
+    if(!active||!runtime?.available||!voice.recognition||!voice.speech)throw Error("An offline model, microphone and voice are required.");
+    await requireNativeTrust();
+    if(!unlocked.current||document.hidden)return;
+    const token=conversationVoice.current.start();setContinuous(true);
+    try{await loopListen(token);}catch(e){stop();throw e;}
+  }
   async function voiceAction(speakText?: string) {
+    if(conversationVoice.current.active)stop();
     if (!Capacitor.isPluginAvailable("AtlasLocalAI"))
       throw new Error(
         "Offline voice is available only in a supported Android build.",
@@ -751,26 +804,30 @@ function AtlasContent() {
                 <textarea
                   aria-label="Message to Atlas"
                   maxLength={8000}
+                  disabled={continuous}
                   placeholder="Message stays on this device"
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}
                 />
                 <div className={styles.row}>
-                  <button disabled={busy || !active || !draft.trim()}>
+                  <button disabled={busy || continuous || !active || !draft.trim()}>
                     {runtime?.available ? "Send" : "Save message"}
                   </button>
                   <button
                     type="button"
-                    disabled={!voice.recognition || busy}
+                    disabled={!voice.recognition || busy || continuous}
                     aria-pressed={state === "listening"}
                     onClick={() => void run(() => voiceAction())}
                   >
                     Push to talk
                   </button>
+                  <button type="button" aria-pressed={continuous} disabled={!continuous&&(busy||!active||!runtime?.available||!voice.recognition||!voice.speech)} onClick={()=>continuous?stop():void run(startContinuous)}>
+                    {continuous?"End conversation":"Talk continuously"}
+                  </button>
                   <button
                     type="button"
                     disabled={
-                      busy ||
+                      busy || continuous ||
                       !runtime?.available ||
                       !conversation?.messages.some((m) => m.role === "user")
                     }
@@ -780,7 +837,7 @@ function AtlasContent() {
                   </button>
                   <button
                     type="button"
-                    disabled={busy || !runtime?.available || !active}
+                    disabled={busy || continuous || !runtime?.available || !active}
                     onClick={() => void run(summarize)}
                   >
                     Summarize recent context

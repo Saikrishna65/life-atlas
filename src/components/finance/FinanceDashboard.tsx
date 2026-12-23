@@ -4,6 +4,7 @@ import { FinanceReadCache } from "@/lib/finance/application/readCache";
 import { FinanceRefreshQueue } from "@/lib/finance/application/refreshQueue";
 import { loadDashboardSnapshot } from "@/lib/finance/application/dashboardSnapshot";
 import TripFinancePanel from "./trips/TripFinancePanel";
+import PeriodInsightCard from "./PeriodInsightCard";
 
 import { currentFinanceWeek, localFinanceDateKey } from "@/lib/finance/calendar";
 import MerchantImage from "@/components/finance/MerchantImage";
@@ -211,6 +212,16 @@ export default function FinanceDashboardPage() {
   const uow = useMemo(() => new IndexedDBUnitOfWork(), []);
   const accountService = useMemo(() => new AccountService(uow), [uow]);
   const transactionService = useMemo(() => new TransactionService(uow), [uow]);
+  const handledInsight=React.useRef("");
+  useEffect(()=>{
+    const id=new URLSearchParams(searchLocation).get("insight")||"";
+    if(!id){handledInsight.current="";return;}
+    if(!hasLoaded||!/^([A-Za-z0-9_-]{1,100})$/.test(id)||handledInsight.current===id)return;
+    let active=true;
+    void uow.transactions.getById(id).then(row=>{if(active&&row){handledInsight.current=id;setSelectedTxnForDetail(row);}}).catch(()=>{});
+    return()=>{active=false;};
+  },[searchLocation,hasLoaded,uow]);
+
   const budgetService = useMemo(() => new BudgetService(uow), [uow]);
   const savingsGoalService = useMemo(() => new SavingsGoalService(uow), [uow]);
   const categorizationService = useMemo(() => new CategorizationService(uow), [uow]);
@@ -569,7 +580,7 @@ export default function FinanceDashboardPage() {
                 <section className="glass-wallet-preview"><div className="af-section-heading"><h3>Your wallet</h3><button className="af-text-button" onClick={()=>setActiveTab("ACCOUNTS")}>Open wallet <ChevronRight size={15}/></button></div>{accountView()}</section>
                 <section className="glass-recent"><div className="af-section-heading"><h3>Recent transactions</h3><button className="af-text-button" onClick={()=>setActiveTab("TRANSACTIONS")}>See all</button></div>{activityView(transactions.slice(0,5))}</section>
               </div>
-              <div className="glass-insights-column"><div className="glass-period"><span>Insights</span></div><CashFlowChart period={periodPreset} onPeriodChange={value=>setPeriodPreset(value as PeriodPreset)} startDate={periodPreset === "ALL_TIME" && timelinePoints.length ? timelinePoints[0].dateKey : startDate} endDate={endDate} periodLabel={periodLabel} timeline={timelinePoints} totalIncomePaise={periodIncomePaise} totalExpensesPaise={periodExpensePaise}/><CategorySpendingChart transactions={categoryHistory} categories={categories} onViewCategory={(id,start,end,label)=>{setTxnCategoryFilter(id);setTxnAccountFilter("ALL");setTxnStatusFilter("posted");setTxnDirectionFilter("ALL");setTxnSearchQuery("");setCategoryDrilldown({start,end,label});setActiveTab("TRANSACTIONS");window.scrollTo({top:0});}}/></div>
+              <div className="glass-insights-column"><PeriodInsightCard transactions={categoryHistory} categories={categories} hidden={hideBalances} onAsk={()=>setIsMoneyQuestionsOpen(true)}/><div className="glass-period"><span>Insights</span></div><CashFlowChart period={periodPreset} onPeriodChange={value=>setPeriodPreset(value as PeriodPreset)} startDate={periodPreset === "ALL_TIME" && timelinePoints.length ? timelinePoints[0].dateKey : startDate} endDate={endDate} periodLabel={periodLabel} timeline={timelinePoints} totalIncomePaise={periodIncomePaise} totalExpensesPaise={periodExpensePaise}/><CategorySpendingChart transactions={categoryHistory} categories={categories} onViewCategory={(id,start,end,label)=>{setTxnCategoryFilter(id);setTxnAccountFilter("ALL");setTxnStatusFilter("posted");setTxnDirectionFilter("ALL");setTxnSearchQuery("");setCategoryDrilldown({start,end,label});setActiveTab("TRANSACTIONS");window.scrollTo({top:0});}}/></div>
             </div>
           </>}
           {activeTab !== "OVERVIEW" && <header className="glass-section-title"><p>YOUR FINANCIAL SPACE</p><h2>{activeTab==="ACCOUNTS" ? "Wallet" : activeTab==="TRANSACTIONS" ? "Transactions" : activeTab==="BUDGETS" ? "Spending plan" : "Savings Pockets"}</h2><span>{activeTab === "TRANSACTIONS" && categoryDrilldown ? categoryDrilldown.label : periodLabel}</span></header>}

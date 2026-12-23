@@ -45,6 +45,7 @@ import java.util.Set;
 public class AtlasLocalAIPlugin extends Plugin {
   private SpeechRecognizer recognizer;
   private TextToSpeech tts;
+  private AtlasNeuralVoice neural;
   private boolean ttsReady;
   private AudioManager audio;
   private AudioFocusRequest focus;
@@ -86,6 +87,7 @@ public class AtlasLocalAIPlugin extends Plugin {
 
   @Override
   public void load() {
+    neural = new AtlasNeuralVoice(getContext());
     audio = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
     ContextCompat.registerReceiver(
         getContext(),
@@ -118,7 +120,7 @@ public class AtlasLocalAIPlugin extends Plugin {
                                 if (id.equals(activeUtterance)) {
                                   activeUtterance = null;
                                   releaseFocus();
-                                  emit("idle", null, null);
+                                  emit("idle", null, null, true);
                                 }
                               });
                     }
@@ -147,6 +149,8 @@ public class AtlasLocalAIPlugin extends Plugin {
   private List<Voice> installedVoices() {
     List<Voice> result = new ArrayList<>();
     if (!ttsReady || tts == null) return result;
+    // Upstream Sherpa system TTS logs synthesized text; use only the optional in-process adapter.
+    if ("com.k2fsa.sherpa.onnx.tts.engine".equals(tts.getDefaultEngine())) return result;
     Set<Voice> voices = tts.getVoices();
     if (voices == null) return result;
     for (Voice voice : voices)
@@ -176,6 +180,11 @@ public class AtlasLocalAIPlugin extends Plugin {
   public void offlineVoices(PluginCall call) {
     getActivity().runOnUiThread(() -> {
       JSArray voices = new JSArray();
+      if(neural!=null && neural.available()){
+        // Official Kokoro English v0.19 speaker table; the pack verifier requires this model.
+        String[] names={"American · AF","Bella","Nicole","Sarah","Sky","Adam","Michael","Emma","Isabella","George","Lewis"};
+        for(int i=0;i<names.length;i++)voices.put(new JSObject().put("id","neural:"+i).put("name",names[i]+" · Kokoro").put("locale",i<7?"en-US":"en-GB").put("quality",500));
+      }
       for (Voice voice : installedVoices()) {
         if (voices.length() >= 60) break;
         voices.put(new JSObject().put("id", voice.getName())
@@ -186,7 +195,11 @@ public class AtlasLocalAIPlugin extends Plugin {
   }
 
   private void emit(String state, String text, String error) {
-    JSObject result = new JSObject().put("requestId", voiceRequestId).put("state", state);
+    emit(state, text, error, false);
+  }
+
+  private void emit(String state, String text, String error, boolean completed) {
+    JSObject result = new JSObject().put("requestId", voiceRequestId).put("state", state).put("completed", completed);
     if (text != null) result.put("text", text);
     if (error != null) result.put("error", error);
     notifyListeners("voice", result);
@@ -234,6 +247,7 @@ public class AtlasLocalAIPlugin extends Plugin {
       recognizer = null;
     }
     if (tts != null) tts.stop();
+    if (neural != null) neural.stop();
     releaseFocus();
     if (notify) emit("idle", null, null);
   }
@@ -368,7 +382,7 @@ public class AtlasLocalAIPlugin extends Plugin {
                 call.resolve(
                     new JSObject()
                         .put("recognition", recognitionAvailable())
-                        .put("speech", offlineVoice() != null)
+                        .put("speech", offlineVoice() != null || (neural!=null && neural.available()))
                         .put(
                             "reason",
                             "Offline recognition requires Android 12+ and an installed on-device"
@@ -526,7 +540,28 @@ public class AtlasLocalAIPlugin extends Plugin {
               }
               stopInternal();
               voiceRequestId = call.getString("requestId", "");
-              Voice voice = offlineVoice(call.getString("voiceId", ""));
+              String preferred=call.getString("voiceId","");
+              if(preferred.isEmpty()&&neural!=null&&neural.available())preferred="neural:1";
+              boolean neuralRequested=preferred.matches("neural:(?:[0-9]|10)");
+              if(neuralRequested){
+                if(neural==null||!neural.available()){call.reject("The selected neural pack is unavailable. Choose an installed offline voice.");return;}
+                if(!acquireOwnership(com.lifeatlas.app.wakeword.voice.AtlasAudioOwnershipCoordinator.Owner.TTS)){call.reject("Another Atlas voice session owns audio");return;}
+                if(!acquireFocus()){releaseOwnership();call.reject("Audio focus unavailable.");return;}
+                final int epoch=voiceEpoch;
+                float speed=1.0f;
+                switch(call.getString("delivery","neutral")){
+                  case "calm":speed=.88f;break;
+                  case "warm":speed=.94f;break;
+                  case "playful":speed=1.03f;break;
+                  case "excited":speed=1.08f;break;
+                }
+                boolean started=neural.start(text,Integer.parseInt(preferred.substring(7)),speed,
+                  ()->getActivity().runOnUiThread(()->{if(epoch==voiceEpoch){releaseFocus();emit("idle",null,null,true);}}),
+                  ()->getActivity().runOnUiThread(()->{if(epoch==voiceEpoch){releaseFocus();emit("error",null,"Neural speech failed. Choose another offline voice.");}}));
+                if(!started){releaseFocus();call.reject("Neural speech is busy or unavailable.");return;}
+                emit("speaking",null,null);call.resolve();return;
+              }
+              Voice voice = offlineVoice(preferred);
               if (voice == null) {
                 call.reject(
                     "No offline voice is installed for the device language. Online speech is"
@@ -591,6 +626,7 @@ public class AtlasLocalAIPlugin extends Plugin {
         .runOnUiThread(
             () -> {
               stopInternal();
+              if(neural!=null)neural.close();
               if (tts != null) {
                 tts.shutdown();
                 tts = null;

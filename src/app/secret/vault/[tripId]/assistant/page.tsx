@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import {
@@ -42,6 +42,9 @@ import {
 } from "@/lib/vault/pnrParser";
 import { notifyVaultChange } from "@/lib/vault/useTripVault";
 import { Select } from "@/components/ui/Select";
+import { Capacitor } from "@capacitor/core";
+import {generateLocal,requireNativeTrust,runtimeStatus} from "@/lib/atlas-ai/native";
+import {localPlanPrompt,parseLocalPlan} from "@/lib/vault/local-ai-plan";
 import { getTripDayCount } from "@/lib/vault/tripDuration";
 
 type AssistantTab = "ITINERARY" | "PARSER";
@@ -62,6 +65,9 @@ export default function AssistantPage() {
   const [styleInput, setStyleInput] = useState<TravelStyle>("BACKPACKING");
   const [intensityInput, setIntensityInput] = useState<"RELAXED" | "MODERATE" | "CHALLENGING">("MODERATE");
   const [isGenerating, setIsGenerating] = useState(false);
+  const [localAI,setLocalAI]=useState(false);
+  const generation=useRef<AbortController|null>(null);
+  useEffect(()=>{const hide=()=>{if(document.hidden)generation.current?.abort();};document.addEventListener("visibilitychange",hide);return()=>{generation.current?.abort();document.removeEventListener("visibilitychange",hide);};},[]);
   const [generatedPlan, setGeneratedPlan] = useState<AIPendingPlan | null>(null);
   const [isImporting, setIsImporting] = useState(false);
   const [importSuccess, setImportSuccess] = useState<string | null>(null);
@@ -114,16 +120,20 @@ export default function AssistantPage() {
       setErrorMsg(null);
       setImportSuccess(null);
 
-      const plan = await generateExpeditionItinerary({
-        destination: destInput.trim(),
-        durationDays: durationInput,
-        travelStyle: styleInput,
-        intensity: intensityInput,
-      });
-
-      setGeneratedPlan(plan);
+      const input={destination:destInput.trim().slice(0,120),durationDays:Math.min(30,Math.max(1,durationInput)),travelStyle:styleInput,intensity:intensityInput};
+      if(localAI){
+        if(input.durationDays>7)throw Error("On-device AI supports up to seven days per draft. For longer trips, use the local curated planner.");
+        const controller=new AbortController();generation.current=controller;
+        const deadline=setTimeout(()=>controller.abort(),90000);
+        try{
+          await requireNativeTrust();
+          const runtime=await runtimeStatus();if(!runtime.available||runtime.busy)throw Error("Install and select an available local model in Intelligence Lab, or use the curated planner.");
+          let data="";
+          await generateLocal(localPlanPrompt(input),controller.signal,t=>{data=(data+t).slice(0,16000);});
+          if(!controller.signal.aborted&&!document.hidden)setGeneratedPlan(parseLocalPlan(data,input));
+        }finally{clearTimeout(deadline);if(generation.current===controller)generation.current=null;}
+      }else setGeneratedPlan(await generateExpeditionItinerary(input));
     } catch (err: unknown) {
-      console.error("Failed generating itinerary:", err);
       const msg = err instanceof Error ? err.message : "Generation failed";
       setErrorMsg(msg);
     } finally {
@@ -323,7 +333,7 @@ export default function AssistantPage() {
               {/* Graceful Offline Indicator */}
               <div className="self-start sm:self-auto flex items-center gap-1.5 px-3 py-1 rounded-full bg-background border border-muted text-[10px] font-mono text-muted-foreground">
                 <Zap className="w-3 h-3 text-purple-600" />
-                <span>Neon AI Gateway / Offline Engine</span>
+                <span>Private on-device planner</span>
               </div>
             </div>
 
@@ -394,6 +404,8 @@ export default function AssistantPage() {
                 </div>
               </div>
 
+              {Capacitor.isNativePlatform()&&<label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={localAI} disabled={isGenerating} onChange={e=>setLocalAI(e.target.checked)}/> Generate with installed on-device AI (up to 7 days)</label>}
+              {isGenerating&&localAI&&<button type="button" onClick={()=>generation.current?.abort()}>Cancel generation</button>}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-muted/50">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="text-[11px] text-muted-foreground mr-1">Quick Presets:</span>
@@ -466,6 +478,7 @@ export default function AssistantPage() {
                         <span>Curated Offline Plan</span>
                       </span>
                     )}
+                    {!generatedPlan.isOfflineFallback&&<small>On-device AI draft · verify details</small>}
                   </div>
                   <p className="font-body text-xs text-muted-foreground mt-0.5">
                     {generatedPlan.durationDays} Days • {generatedPlan.travelStyle} • Est. Budget: ₹{generatedPlan.budgetEstimate.toLocaleString()}

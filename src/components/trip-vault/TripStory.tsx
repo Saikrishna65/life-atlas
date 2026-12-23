@@ -12,9 +12,11 @@ import {speakFree} from "@/lib/atlas-ai/free-voice";
 import {AtlasNative,deviceIsLocked,generateLocal,requireNativeTrust,runtimeStatus} from "@/lib/atlas-ai/native";
 import {useMusicPlayer} from "@/lib/music/MusicPlayerContext";
 import TripWebsitePublisher from "./TripWebsitePublisher";
+import {suggestPhotoGroups,type SuggestedPhotoGroup} from "@/lib/vault/photo-groups";
 
 export default function TripStory({trip}:{trip:TripRecord}){
  const [draft,setDraft]=useState<TripStoryDraft>(()=>prepareStory(trip.storyDraft||newStory(trip.title)));
+ const [suggestions,setSuggestions]=useState<SuggestedPhotoGroup[]>([]);
  const [name,setName]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState(""),[previews,setPreviews]=useState<Record<string,string>>({}),[voice,setVoice]=useState({recognition:false,speech:false}),[listening,setListening]=useState(false),[speaking,setSpeaking]=useState(false),[dirty,setDirty]=useState(false);
  const player=useMusicPlayer(),alive=useRef(true),request=useRef(""),ownedVoice=useRef(false),abort=useRef<AbortController|null>(null),busyRef=useRef(false),voiceStarting=useRef(false);
  const native=Capacitor.isNativePlatform(),files=(trip.websitePlaces||[]).flatMap(p=>p.files);
@@ -98,6 +100,32 @@ export default function TripStory({trip}:{trip:TripRecord}){
    if(unique.length)await addPlaceFiles(trip.id,placeId,unique);
   });
  }
+ async function smartSelect(){
+  await run(async()=>{
+   const picked=await systemAction(()=>R2.pickMedia({picker:"images",suggestGroups:true}));
+   if(picked.files.some(f=>!f.persistent))throw Error("Android could not keep access to a selected photo. Select device photos instead.");
+   const current=await getTrip(trip.id);if(!current)throw Error("Trip not found.");
+   const assigned=new Set((current.websitePlaces||[]).flatMap(p=>p.files.map(f=>f.id)));
+   setSuggestions(suggestPhotoGroups(picked.files.filter(f=>!assigned.has(f.id))));
+  });
+ }
+ async function applySuggestions(){
+  await editTripPlaces(trip.id,places=>{
+   const assigned=new Set(places.flatMap(p=>p.files.map(f=>f.id)));
+   const next=[...places];
+   for(const group of suggestions){
+    const name=group.name.trim().normalize("NFC");
+    if(!name||name.length>54)throw Error("Name each group (1–54 characters).");
+    const files=group.files.filter(f=>!assigned.has(f.id));
+    if(!files.length)continue;files.forEach(f=>assigned.add(f.id));
+    const existing=next.findIndex(p=>p.name.toLocaleLowerCase()===name.toLocaleLowerCase());
+    if(existing>=0)next[existing]={...next[existing],files:[...next[existing].files,...files]};
+    else next.push({id:crypto.randomUUID(),name,files,transferIds:{},publishedMedia:[]});
+   }
+   if(next.reduce((sum,p)=>sum+p.files.length+p.publishedMedia.length,0)>250)throw Error("A trip supports up to 250 public photos and videos.");
+   return next;
+  });setSuggestions([]);
+ }
  async function dictate(){
   if(speaking||voiceStarting.current)return;
   if(listening){await stopVoice();return;}
@@ -143,13 +171,17 @@ export default function TripStory({trip}:{trip:TripRecord}){
   <h1>{draft.stage==="photos"?"Tell your story.":draft.stage==="interview"?<>Let’s <mark>talk.</mark></>:<>Ready to <mark>publish?</mark></>}</h1>
   {draft.stage==="photos"?<>
    <p>Select photos from your phone and group them by the places you visited. Nothing uploads yet.</p>
+   {nativeR2Available()&&<button className="at-secondary" disabled={busy||!!suggestions.length} onClick={()=>void smartSelect()}><Sparkles size={18}/> Suggest photo groups</button>}
+   {!!suggestions.length&&<div className="at-form"><h2>Review suggested groups</h2><p>Rename the groups to real places. Photo dates and available GPS are used only for this suggestion; your selection stays private.</p>
+   {suggestions.map((g,i)=><div key={i}><label>Group name<input maxLength={54} value={g.name} disabled={busy} onChange={e=>setSuggestions(old=>old.map((item,j)=>i===j?{...item,name:e.target.value}:item))}/></label><small>{g.files.length} photos · {g.reason}</small><button className="at-link" disabled={busy} onClick={()=>setSuggestions(old=>old.filter((_,j)=>i!==j))}>Remove group</button></div>)}
+   <button className="at-primary" disabled={busy} onClick={()=>void run(applySuggestions)}>Confirm groups</button><button className="at-link" disabled={busy} onClick={()=>setSuggestions([])}>Discard suggestions</button></div>}
    <form className="at-form" onSubmit={e=>{e.preventDefault();void run(async()=>{await addTripPlace(trip.id,name);setName("");});}}><label>Place name<input value={name} required maxLength={54} onChange={e=>setName(e.target.value)} placeholder="e.g. A village or viewpoint" disabled={busy}/></label><button className="at-secondary" disabled={busy||!name.trim()}><Plus size={18}/> Add place</button></form>
    {(trip.websitePlaces||[]).map(p=><section key={p.id}><div className="at-place-name"><strong>{p.name}</strong><span>{p.files.length+p.publishedMedia.length} selected</span></div><div className="at-photos">{p.files.map(f=><div className="at-photo-tile" key={f.id}>{previews[f.id]?<img src={previews[f.id]} alt={f.name}/>:<Camera size={25}/>}<button aria-label={`Remove ${f.name}`} disabled={busy||!!p.transferIds[f.id]} onClick={()=>void run(async()=>{await editTripPlaces(trip.id,groups=>groups.map(g=>g.id===p.id?{...g,files:g.files.filter(item=>item.id!==f.id)}:g));})}><X size={16}/></button></div>)}{p.publishedMedia.map(f=><div className="at-photo-tile" key={f.id}>{f.mimeType.startsWith("image/")?<img src={f.thumbnailUrl||f.url} alt="Already public"/>:<Camera size={24}/>}</div>)}</div>
     {nativeR2Available()&&<><button className="at-secondary" disabled={busy} onClick={()=>void select(p.id)}><ImagePlus size={18}/> Select photos</button>{error.includes("keep access")&&<button className="at-link" disabled={busy} onClick={()=>void select(p.id,true)}>Choose photos from Files instead</button>}</>}
     {!p.files.length&&!p.publishedMedia.length&&!Object.keys(p.transferIds).length&&<button className="at-link" disabled={busy} onClick={()=>void run(async()=>{await editTripPlaces(trip.id,groups=>groups.filter(g=>g.id!==p.id));})}>Remove empty place</button>}
    </section>)}
    {!nativeR2Available()&&<p>Original photo selection is available in the Android app. You can still write your draft here.</p>}
-   <button className="at-primary" disabled={busy} onClick={()=>void run(()=>go({...draft,stage:"interview"}))}>{count?"Continue to interview":"Continue without photos"}<ArrowRight size={19}/></button><button className="at-secondary" disabled={busy} onClick={()=>void run(()=>go({...draft,stage:"review",description:draft.description||localStory(draft.answers)}))}>Skip interview · review directly <ArrowRight size={18}/></button>
+   <button className="at-primary" disabled={busy||!!suggestions.length} onClick={()=>void run(()=>go({...draft,stage:"interview"}))}>{count?"Continue to interview":"Continue without photos"}<ArrowRight size={19}/></button><button className="at-secondary" disabled={busy} onClick={()=>void run(()=>go({...draft,stage:"review",description:draft.description||localStory(draft.answers)}))}>Skip interview · review directly <ArrowRight size={18}/></button>
   </>:draft.stage==="interview"?<>
    {!!photoList.length&&<div className="at-photos">{photoList.map(p=><div className="at-photo-tile" key={p.id}>{p.url?<img src={p.url} alt="Selected trip photo"/>:<Camera size={24}/>}</div>)}</div>}
    <div className="at-voice-card"><h2>{question}</h2><div className="at-wave" data-active={listening} aria-hidden="true">{[10,17,25,14,31,20,34,22,12,28,17,11].map((height,i)=><i key={i} style={{height,animationDelay:`${i*67}ms`}}/>)}</div><div className="at-voice-actions">{voice.speech&&<button aria-label="Read question aloud" disabled={busy||listening||speaking} onClick={()=>void readQuestion()}><Volume2 size={22}/></button>}{voice.recognition&&<button className="at-mic" aria-label={listening?"Stop microphone":"Dictate answer"} aria-pressed={listening} disabled={busy||speaking} onClick={()=>void dictate()}><Mic size={26}/></button>}<button disabled={busy} onClick={()=>void run(()=>advance(true))}>Skip</button></div><p>{listening?"Listening on device…":speaking?"Reading question…":!voice.recognition?"Offline microphone unavailable. Type an answer or skip.":"Answer in your own words. You can skip any question."}</p></div>

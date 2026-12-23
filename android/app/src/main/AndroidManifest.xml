@@ -44,6 +44,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
+            <!-- Open the assistant without creating a second launcher icon or starting the mic. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="atlas" android:host="assistant" />
+            </intent-filter>
             <!-- YouTube & Media Direct Share Target Filter -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

@@ -1543,6 +1543,24 @@ public class R2StoragePlugin extends Plugin {
                       }
                       picks.put(id, record);
                     });
+            // Metadata is opt-in, best effort, and returned only in this selection response.
+            // The durable URI record was created before adding this data.
+            if (imagesOnly && Boolean.TRUE.equals(call.getBoolean("suggestGroups", false))) {
+              try (InputStream input = getContext().getContentResolver().openInputStream(uri)) {
+                if (input != null) {
+                  androidx.exifinterface.media.ExifInterface exif = new androidx.exifinterface.media.ExifInterface(input);
+                  JSONObject metadata = new JSONObject();
+                  String date = exif.getAttribute(androidx.exifinterface.media.ExifInterface.TAG_DATETIME_ORIGINAL);
+                  if (date != null && date.matches("[0-9]{4}:[0-9]{2}:[0-9]{2} .*"))
+                    metadata.put("date", date.substring(0,10).replace(':','-'));
+                  double[] coordinates = exif.getLatLong();
+                  if (coordinates != null && Double.isFinite(coordinates[0]) && Double.isFinite(coordinates[1])) {
+                    metadata.put("latitude", coordinates[0]); metadata.put("longitude", coordinates[1]);
+                  }
+                  item.put("metadata", metadata);
+                }
+              } catch (Exception ignored) { /* Missing / redacted metadata is normal. */ }
+            }
             files.put(item);
           }
           call.resolve(new JSObject().put("files", files));

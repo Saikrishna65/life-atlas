@@ -26,7 +26,7 @@ export interface RuntimeStatus {
   thermalStatus?: number;
   options?: Partial<InferenceConfig>;
 }
-export interface OfflineVoice { id:string; locale:string; quality:number }
+export interface OfflineVoice { id:string; locale:string; quality:number; name?:string }
 export type VoiceDelivery="neutral"|"warm"|"calm"|"playful"|"excited";
 interface AtlasNativePlugin {
   deviceState(): Promise<{ locked: boolean }>;
@@ -64,6 +64,7 @@ interface AtlasNativePlugin {
       state?: string;
       text?: string;
       error?: string;
+      completed?: boolean;
     }) => void,
   ): Promise<PluginListenerHandle>;
 }

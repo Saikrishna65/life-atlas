@@ -2,8 +2,32 @@ apply plugin: 'com.android.application'
 apply plugin: 'kotlin-android'
 
 def financeOnly = System.getenv("ATLAS_FINANCE_ONLY") == "1"
+def neuralAar = System.getenv("ATLAS_NEURAL_TTS_AAR")
+def neuralAssets = System.getenv("ATLAS_NEURAL_TTS_ASSETS")
+if (!financeOnly && (neuralAar || neuralAssets)) {
+    if (!neuralAar || !neuralAssets || !file(neuralAar).isFile() || !file(neuralAssets + "/atlas-neural-voice/model.onnx").isFile())
+        throw new GradleException("Supply both verified Sherpa AAR and matching Kokoro assets.")
+    def voiceManifest = System.getenv("ATLAS_NEURAL_TTS_MANIFEST")
+    if (!voiceManifest) throw new GradleException("Neural pack requires a reviewed digest manifest.")
+    def pack = new groovy.json.JsonSlurper().parse(file(voiceManifest))
+    if (pack.model != "kokoro-en-v0_19" || file(pack.aar).canonicalFile != file(neuralAar).canonicalFile || file(pack.assets).canonicalFile != file(neuralAssets).canonicalFile)
+        throw new GradleException("Neural model identity or asset location mismatch.")
+    ["aar","model.onnx","voices.bin","tokens.txt","lexicon.txt","LICENSE"].each { name ->
+        def source = name == "aar" ? file(neuralAar) : file(neuralAssets + "/atlas-neural-voice/" + name)
+        def digest = pack.sha256[name]
+        if (!source.isFile() || !(digest instanceof String) || !(digest ==~ /[a-fA-F0-9]{64}/)) throw new GradleException("Missing reviewed neural artifact: " + name)
+        def hash = java.security.MessageDigest.getInstance("SHA-256")
+        source.withInputStream { input ->
+            byte[] buffer = new byte[65536]
+            int size
+            while ((size = input.read(buffer)) != -1) hash.update(buffer,0,size)
+        }
+        if (!hash.digest().encodeHex().toString().equalsIgnoreCase(digest)) throw new GradleException("Neural artifact digest mismatch: " + name)
+    }
+}
 
 android {
+    if (!financeOnly && neuralAssets) { sourceSets.main.assets.srcDir neuralAssets }
     if (financeOnly) {
         sourceSets.main.manifest.srcFile "src/finance/AndroidManifest.xml"
     }
@@ -67,6 +91,7 @@ repositories {
 }
 
 dependencies {
+    if (!financeOnly && neuralAar) { implementation files(neuralAar) }
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.0.4'
     implementation 'software.amazon.awssdk:auth:2.58.0'
     implementation 'software.amazon.awssdk:regions:2.58.0'

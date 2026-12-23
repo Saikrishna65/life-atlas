@@ -80,7 +80,7 @@ public class FinanceInsightsPlugin extends Plugin {
         }
         if(!p.edit().putString("day",day).putInt("count",count+1).putString("seen",seen+"|"+id+"|").putLong("last",now).commit()){call.resolve(result);return;}
         Intent intent=new Intent(c,MainActivity.class).setAction("com.lifeatlas.app.ACTION_FINANCE_INSIGHT")
-            .setData(Uri.parse("atlas-insight://open/"+id)).putExtra("target_route","/secret/finance")
+            .setData(Uri.parse("atlas-insight://open/"+id)).putExtra("target_route","/secret/finance").putExtra("finance_insight_id",id)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent open=PendingIntent.getActivity(c,0,intent,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
         NotificationCompat.Builder redacted=new NotificationCompat.Builder(c,CHANNEL).setSmallIcon(R.drawable.ic_stat_finance)
@@ -92,7 +92,7 @@ public class FinanceInsightsPlugin extends Plugin {
             .setContentText(visibleBody).setStyle(new NotificationCompat.BigTextStyle().bigText(visibleBody))
             .setColor(Color.rgb(0,127,139)).setSubText("Spending insight").setContentIntent(open)
             .setPublicVersion(redacted.build()).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .setAutoCancel(true).addAction(0,"Open Finance",open);
+            .setAutoCancel(true).addAction(0,"Review payment",open);
         try {NotificationManagerCompat.from(c).notify(TAG,17001,notification.build());result.put("shown",true);}catch(SecurityException ignored){}
         call.resolve(result);
     }

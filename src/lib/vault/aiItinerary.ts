@@ -400,7 +400,7 @@ function generateDynamicExpedition(params: ItineraryGenerationParams): AIPending
 }
 
 /**
- * Main AI Itinerary Generator: Attempts online AI call; falls back to curated knowledge engine if offline.
+ * Local itinerary generator: curated knowledge and generic offline planning.
  */
 export async function generateExpeditionItinerary(
   params: ItineraryGenerationParams
@@ -408,27 +408,7 @@ export async function generateExpeditionItinerary(
   const { destination, durationDays, travelStyle } = params;
   const destLower = (destination || "").toLowerCase().trim();
 
-  // Check if online AI endpoint is reachable
-  try {
-    const res = await fetch("/api/vault/ai/itinerary", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(params),
-    });
-
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.generatedDays && Array.isArray(data.generatedDays)) {
-        return {
-          ...data,
-          isOfflineFallback: false,
-        };
-      }
-    }
-  } catch {
-    // Graceful offline fallback - expected when mobile device has no active internet
-  }
-
+  // Private trip details stay local here. Public guide requests use the separate fixed catalogue, never this payload.
   // Check Curated Expeditions
   for (const [key, preset] of Object.entries(CURATED_EXPEDITIONS)) {
     if (destLower.includes(key)) {

@@ -1,0 +1,15 @@
+# Optional zero-cost neural speech (experimental)
+Atlas now has in-process Sherpa/Kokoro playback wiring. It uses local model assets, no HTTP, no temporary audio file, no system Sherpa TTS service, no cloud fallback, no API token. The source of the upstream system TTS service currently logs synthesis text, so it is not appropriate for private Atlas content. Android's other installed offline voices remain selectable; the engine must advertise offline support and the user should audit their privacy separately.
+
+## Release gate — NOT yet passed
+Acquire and inspect the official Sherpa-ONNX Android AAR and compatible English Kokoro pack using:
+- https://k2-fsa.github.io/sherpa/onnx/android/build-sherpa-onnx.html
+- https://k2-fsa.github.io/sherpa/onnx/tts/all/English/kokoro-en-v0_19.html
+- https://github.com/k2-fsa/sherpa-onnx/tree/master/android/SherpaOnnxAar
+
+Use Kotlin API compatible with the v2 model/lexicon frontend (model.onnx, voices.bin, tokens.txt and matching lexicon.txt). Confirm upstream model and all voice/data licenses, preserve notices. Use the appropriate arm64 ABI and confirm x86_64 if still building it. Record the actual reviewed release version and independently verified SHA256 in a local manifest (not guessed). Check ONNX Runtime / native-library collision with existing Gallery ONNX, native linker compatibility and 16-KB page support.
+
+Place the reviewed files under a local assets root's atlas-neural-voice/ directory (including LICENSE); AAR is separate. Manifest format: { "model": "kokoro-en-v0_19", "aar": "/absolute/path/to/aar", "assets": "/absolute/path/to/assets", "sha256": { "model": "kokoro-en-v0_19", "aar": "...", "model.onnx": "...", "voices.bin": "...", "tokens.txt": "...", "lexicon.txt": "...", "LICENSE": "..." } }. Verify with scripts/verify-neural-voice-pack.mjs, then set ATLAS_NEURAL_TTS_MANIFEST, ATLAS_NEURAL_TTS_AAR and ATLAS_NEURAL_TTS_ASSETS for an explicitly authorized native build. Do not commit model binaries or build artifacts. Normal app build omits the optional pack and continues to support Android installed offline voices. Do not advertise neural playback until actual smoke tests have completed. The official v0.19 speaker table is presented, with Bella as the automatic candidate when bundled; select the desired sweet/warm voice after auditioning actual speakers. The model name and digest manifest must match the reviewed pack.
+
+## Device test
+On S25 FE: airplane-mode playback of synthetic English sentences, punctuation/rupee values, normal/warm/playful/calm/excited delivery, latency to first phrase, battery/memory, native crash tests, repeated cancellation and background/lock/audio-focus loss. Confirm no transcript in logcat or external network requests. Confirm no paid voice call, and continuous half-duplex does not transcribe its own output. If native runtime fails, show failure and let user explicitly select the Android offline voice. This is prosody/speed adjustment, not a guarantee of human-like acted emotion.

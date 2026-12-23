@@ -19,7 +19,17 @@ export function chooseDelivery(text:string):VoiceDelivery{
  if(/\b(bro|seriously|damn|what the fuck|nice try)\b/i.test(text))return "playful";
  return "warm";
 }
+/** Render chat formatting naturally without reading markdown syntax or exposing link URLs. */
+export function speechText(text:string):string{
+ return text.replace(/```[\s\S]*?```/g," Code is on screen. ")
+  .replace(/\[([^\]\n]+)\]\(https?:\/\/[^)\s]+\)/g,"$1")
+  .replace(/https?:\/\/[^\s]+/g,"link on screen")
+  .replace(/^\s{0,3}(?:#{1,6}\s+|[-*+]\s+|>\s?)/gm,"")
+  .replace(/(\*\*|__|`|~~)/g,"")
+  .replace(/₹\s*([0-9][0-9,]*(?:\.[0-9]+)?)/g,"$1 rupees")
+  .replace(/\n{2,}/g,". ").replace(/\n/g," ").replace(/\.\s*\./g,".").replace(/\s+/g," ").trim().slice(0,4000);
+}
 /** Voice synthesis is local only: no API key, network or paid fallback. */
 export function speakFree(text:string,requestId?:string,options=loadFreeVoice(),override?:VoiceDelivery){
- return AtlasNative.speak({text:text.slice(0,4000),requestId,voiceId:options.voiceId,delivery:override||(options.delivery==="adaptive"?chooseDelivery(text):options.delivery)});
+ return AtlasNative.speak({text:speechText(text),requestId,voiceId:options.voiceId,delivery:override||(options.delivery==="adaptive"?chooseDelivery(text):options.delivery)});
 }

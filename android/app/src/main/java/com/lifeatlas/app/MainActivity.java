@@ -168,6 +168,10 @@ public class MainActivity extends BridgeActivity {
         if (intent == null) return;
         if (isFinanceAccountReturn(intent)) { pendingTargetRoute = "/secret/finance/cloud"; dispatchPendingRoute(); return; }
         String action = intent.getAction();
+        if ("com.lifeatlas.app".equals(getPackageName()) && Intent.ACTION_VIEW.equals(action)
+                && intent.getData()!=null && "atlas://assistant".equals(intent.getData().toString())) {
+            pendingTargetRoute="/secret/atlas";dispatchPendingRoute();return;
+        }
         String type = intent.getType();
         if ("com.lifeatlas.app.OPEN_MODULE".equals(action)) {
             String route = AtlasIconPolicy.route(intent.getStringExtra("atlas_module"));
@@ -181,6 +185,12 @@ public class MainActivity extends BridgeActivity {
             pendingTargetRoute = "/secret/finance?review=1" + eventQuery;
             dispatchPendingRoute();
             return;
+        }
+
+        if ("com.lifeatlas.app.ACTION_FINANCE_INSIGHT".equals(action)) {
+            String insightId=intent.getStringExtra("finance_insight_id");
+            pendingTargetRoute="/secret/finance"+(insightId!=null&&insightId.matches("[A-Za-z0-9_-]{1,100}")?"?insight="+insightId:"");
+            dispatchPendingRoute();return;
         }
 
         // Check if intent was triggered by Atlas Finance Home Screen Widget

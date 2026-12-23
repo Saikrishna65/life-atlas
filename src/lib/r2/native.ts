@@ -320,6 +320,7 @@ interface R2Plugin {
   }): Promise<{ deleted: string[] }>;
   pickMedia(input: {
     picker: "photos" | "documents" | "images" | "image-documents";
+    suggestGroups?:boolean;
   }): Promise<{ files: SelectedMedia[] }>;
   getSelectionPreview(input: { id: string }): Promise<{ thumbnail: string }>;
   getObjectPreview(input: {
