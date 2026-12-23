@@ -27,6 +27,8 @@ const noopPlayer = () => ({
   queueIndex: -1,
 });
 
+const futureDate = (days: number) => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
+
 function createMockVaultAdapter(options?: {
   failTripOpen?: boolean;
   trips?: Array<{ id: string; title: string; destination: string; startDate: string }>;
@@ -34,8 +36,8 @@ function createMockVaultAdapter(options?: {
   onNavigate?: (href: string) => void;
 }): LocalAdapter {
   const trips = options?.trips ?? [
-    { id: "trip-kasol", title: "Kasol Escape", destination: "Kasol", startDate: "2026-12-05" },
-    { id: "trip-goa", title: "Goa Retreat", destination: "Goa", startDate: "2027-01-12" },
+    { id: "trip-kasol", title: "Kasol Escape", destination: "Kasol", startDate: futureDate(20) },
+    { id: "trip-goa", title: "Goa Retreat", destination: "Goa", startDate: futureDate(50) },
   ];
   const daysByTrip = options?.daysByTrip ?? {
     "trip-kasol": [
@@ -322,7 +324,7 @@ test("Phase 3 multi-step workflow opens upcoming trip and schedules night-before
   assert.match(okReply.replyText, /Kasol Escape/i);
   assert.equal(navPath, "/secret/vault/trip-kasol/itinerary");
   assert.equal(listReminders(false).length, 1);
-  assert.ok(listReminders(false)[0].triggerAtIso?.startsWith("2026-12-04"));
+  assert.ok(listReminders(false)[0].triggerAtIso?.startsWith(futureDate(19)));
 
   // Now simulate failure in step 2 (trips.open) and confirm rollback removes reminder created in step 1
   clearRemindersForTest();

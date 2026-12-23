@@ -14,4 +14,4 @@ Recovered source baseline: `9917f50cd15b124ffb1b44143aee50176a301ae1` (standalon
 - Restore the later main Atlas trip lifecycle redesign (saved destinations, dated plans, photo selection, voice interview, reviewed web publication), remove obsolete Gallery/Video entry points and install shortcuts, simplify control center.
 - Restore later native Google sign-in and full assistant entry/voice workflow and notification inbox refinements. New public guide UI is in the browser account panel; paid private chat is not yet wired to main mobile voice/chat.
 - Validate provider endpoints/model IDs and quotas using owner-configured accounts, confirm data retention terms, test database locking/migration and Android install/notification behavior. No production changes or APK generated here.
-- Regression tests contain an existing date-sensitive upcoming-trip fixture; check current test output before release.
+- The existing date-sensitive upcoming-trip fixture was corrected to use relative dates; check current test output before release.
