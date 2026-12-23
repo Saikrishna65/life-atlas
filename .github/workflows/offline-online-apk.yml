@@ -51,6 +51,29 @@ jobs:
         run: node scripts/prepare-signing.mjs --require-existing
       - name: Confirm previous package identity and signing certificates
         run: node scripts/release-pair.mjs --preflight previous-atlas/atlas.apk previous-finance/atlas-finance.apk
+      - name: Cache verified Android 14 Robolectric runtime
+        run: |
+          version=14-robolectric-10818077-i7
+          artifact=android-all-instrumented-$version.jar
+          prefix=org/robolectric/android-all-instrumented/$version
+          dir="$HOME/.m2/repository/$prefix"
+          mkdir -p "$dir"
+          for origin in https://repo.maven.apache.org/maven2 https://maven-central.storage-download.googleapis.com/maven2; do
+            if curl --fail --silent --show-error --location --retry 3 --retry-delay 5 "$origin/$prefix/$artifact" -o "$dir/$artifact.tmp" && curl --fail --silent --show-error --location --retry 3 --retry-delay 5 "$origin/$prefix/$artifact.sha1" -o "$dir/$artifact.sha1.tmp"; then
+              expected=$(head -c 40 "$dir/$artifact.sha1.tmp")
+              actual=$(sha1sum "$dir/$artifact.tmp" | cut -d ' ' -f 1)
+              if [ "$expected" = "$actual" ]; then
+                mv "$dir/$artifact.tmp" "$dir/$artifact"
+                break
+              fi
+            fi
+          done
+          test -s "$dir/$artifact"
+      - name: Read public OAuth signing fingerprints from previous APKs
+        run: |
+          for apk in previous-atlas/atlas.apk previous-finance/atlas-finance.apk; do
+            "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs "$apk" | grep -E 'certificate SHA-1 digest|certificate SHA-256 digest'
+          done
       - name: Build and verify both signed APKs
         run: node scripts/release-pair.mjs --build previous-atlas/atlas.apk previous-finance/atlas-finance.apk final-apks
       - name: Upload verified pair
