@@ -1,0 +1,33 @@
+{
+  "model": "kokoro-int8-en-v0_19",
+  "runtime": "1.13.8",
+  "sha256": {
+    "aar": "b22c3fc1b6a45666d28892bb2f7694beeb77a8362d7ebd77c1a5431ec9435471",
+    "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "MODEL-README.md": "5a6302820ea002390e8da7219b7b03d18fdf8cfd1179440ca739a1504cef95d5",
+    "SHERPA-LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "espeak-ng-data.zip": "ad32d881e2bd65328424e56d00f6eedbb3fe223fc0f1ebafebc54ccdd7fc9509",
+    "model.onnx": "e0530c5031c03c5dc957edfc6d72582c2246e9b4566643ff67eeb03610c11641",
+    "tokens.txt": "4f31c71282d14af4e926cd12462078fe9d20d00c589e63fe2750a8f56d6d7f7b",
+    "voices.bin": "a372c67b056ef0b695c375d39b99630d23fb07ad4c8d87aa32a19a62fca523ad",
+    "ESPEAK-LICENSE": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+  },
+  "upstream": {
+    "kokoro-int8-en-v0_19.tar.bz2": {
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-en-v0_19.tar.bz2",
+      "sha256": "c9f0dd393615805b0bab050c340834d5e684e732aec91c0e860cd30e982c08bd"
+    },
+    "sherpa-onnx-static-link-onnxruntime-1.13.8.aar": {
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-static-link-onnxruntime-1.13.8.aar",
+      "sha256": "b22c3fc1b6a45666d28892bb2f7694beeb77a8362d7ebd77c1a5431ec9435471"
+    },
+    "sherpa-LICENSE": {
+      "url": "https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/v1.13.8/LICENSE",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    "espeak-LICENSE": {
+      "url": "https://raw.githubusercontent.com/csukuangfj/espeak-ng/ed530aa113046142eb5115cf2fc9157854d0ffe1/COPYING",
+      "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+    }
+  }
+}

@@ -616,7 +616,7 @@ public class AtlasLocalAIPlugin extends Plugin {
 
   @Override
   protected void handleOnPause() {
-    getActivity().runOnUiThread(this::stopInternal);
+    getActivity().runOnUiThread(()->{stopInternal();if(neural!=null)neural.release();});
   }
 
   @Override

@@ -5,8 +5,15 @@ import android.content.res.AssetManager;
 import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioTrack;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ExecutorService;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.util.UUID;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -18,28 +25,62 @@ final class AtlasNeuralVoice {
   private static final String PREFIX="com.k2fsa.sherpa.onnx.";
   private static final String BASE="atlas-neural-voice/";
   private final Context context;
-  private final ExecutorService worker=Executors.newSingleThreadExecutor();
+  private final ScheduledThreadPoolExecutor worker=new ScheduledThreadPoolExecutor(1);
+  private Object cachedEngine; // worker thread only
+  private ScheduledFuture<?> eviction;
+  private volatile boolean closed;
+  private volatile Boolean packAvailable;
   private final AtomicLong epoch=new AtomicLong();
   private volatile AudioTrack track;
   private volatile boolean busy;
-  AtlasNeuralVoice(Context context){this.context=context.getApplicationContext();}
+  AtlasNeuralVoice(Context context){this.context=context.getApplicationContext();worker.setRemoveOnCancelPolicy(true);worker.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);}
   boolean available() {
-    if(android.os.Build.VERSION.SDK_INT<23)return false;
+    if(android.os.Build.VERSION.SDK_INT<23||closed)return false;
+    if(packAvailable!=null)return packAvailable;
     try {
       Class.forName(PREFIX+"OfflineTts",false,getClass().getClassLoader());
-      for(String name:new String[]{"model.onnx","voices.bin","tokens.txt","lexicon.txt"})
+      for(String name:new String[]{"model.onnx","voices.bin","tokens.txt","espeak-ng-data.zip"})
         try(java.io.InputStream in=context.getAssets().open(BASE+name)){if(in.read()==-1)return false;}
-      return true;
-    }catch(Exception | LinkageError e){return false;}
+      packAvailable=true;return true;
+    }catch(Exception | LinkageError e){packAvailable=false;return false;}
   }
   private static Object config(String name)throws Exception{return Class.forName(PREFIX+name).getConstructor().newInstance();}
   private static void set(Object obj,String method,Class<?> type,Object value)throws Exception{obj.getClass().getMethod(method,type).invoke(obj,value);}
+  // Only public phonemizer dictionaries are copied. Never write text or PCM.
+  // v1.13.8 expects a real filesystem directory for its eSpeak frontend.
+  private File phonemeData() throws Exception {
+    synchronized(AtlasNeuralVoice.class){
+      File root=new File(context.getNoBackupFilesDir(),"atlas-kokoro-int8-v019-phonemes");
+      if(new File(root,"phondata").isFile())return root;
+      File temp=new File(context.getNoBackupFilesDir(),"atlas-kokoro-phonemes-stage-"+UUID.randomUUID());
+      if(!temp.mkdir())throw new IllegalStateException("Could not prepare phonemizer");
+      try(InputStream stream=context.getAssets().open(BASE+"espeak-ng-data.zip");ZipInputStream zip=new ZipInputStream(stream)){
+        String prefix=temp.getCanonicalPath()+File.separator;int count=0;long bytes=0;byte[] buffer=new byte[32768];
+        for(ZipEntry entry;(entry=zip.getNextEntry())!=null;){
+          if(++count>1000||entry.isDirectory())throw new IllegalStateException("Invalid phonemizer archive");
+          File file=new File(temp,entry.getName());
+          if(!file.getCanonicalPath().startsWith(prefix)||file.exists())throw new IllegalStateException("Invalid phonemizer path");
+          File parent=file.getParentFile();
+          if(!parent.isDirectory()&&!parent.mkdirs())throw new IllegalStateException("Could not prepare phonemizer directory");
+          try(FileOutputStream out=new FileOutputStream(file)){for(int n;(n=zip.read(buffer))!=-1;){bytes+=n;if(bytes>32L*1024*1024)throw new IllegalStateException("Phonemizer data too large");out.write(buffer,0,n);}}
+          zip.closeEntry();
+        }
+        if(!new File(temp,"phondata").isFile()||!temp.renameTo(root))throw new IllegalStateException("Could not install phonemizer");
+        return root;
+      }finally{deleteStage(temp);}
+    }
+  }
+  private static void deleteStage(File file){File[] children=file.listFiles();if(children!=null)for(File child:children)deleteStage(child);file.delete();}
+  private void freeEngine(){
+    Object engine=cachedEngine;cachedEngine=null;
+    if(engine!=null)try{engine.getClass().getMethod("free").invoke(engine);}catch(Exception|LinkageError ignored){}
+  }
   private Object engine()throws Exception{
     Object k=config("OfflineTtsKokoroModelConfig");
     set(k,"setModel",String.class,BASE+"model.onnx");
     set(k,"setVoices",String.class,BASE+"voices.bin");
     set(k,"setTokens",String.class,BASE+"tokens.txt");
-    set(k,"setLexicon",String.class,BASE+"lexicon.txt");
+    set(k,"setDataDir",String.class,phonemeData().getAbsolutePath());
     Object model=config("OfflineTtsModelConfig");
     set(model,"setKokoro",k.getClass(),k);
     set(model,"setNumThreads",int.class,2);
@@ -53,12 +94,15 @@ final class AtlasNeuralVoice {
   // Sentence-sized chunks bound generated PCM and reduce time to the first playable phrase.
   static String[] phrases(String text){return text.trim().split("(?<=[.!?])\\s+");}
   synchronized boolean start(String text,int speaker,float speed,Runnable done,Runnable error){
-    if(!available()||busy)return false;
+    if(!available()||busy||closed)return false;
+    if(eviction!=null){eviction.cancel(false);eviction=null;}
     final long id=epoch.incrementAndGet();busy=true;
     worker.execute(()->{
       Object engine=null;boolean success=false;
       try{
-        engine=engine();
+        if(id!=epoch.get())return;
+        if(cachedEngine==null)cachedEngine=engine();
+        engine=cachedEngine;
         int speakers=(Integer)engine.getClass().getMethod("numSpeakers").invoke(engine);
         if(speaker<0||speaker>=speakers)throw new IllegalArgumentException("Voice unavailable");
         for(String phrase:phrases(text)){
@@ -78,10 +122,12 @@ final class AtlasNeuralVoice {
           }
         }
         success=id==epoch.get();
-      }catch(Exception | LinkageError e){ /* No synthesis text or exception payload in logs. */ }
+      }catch(Exception | LinkageError e){freeEngine(); /* No synthesis text or exception payload in logs. */ }
       finally{
-        if(engine!=null)try{engine.getClass().getMethod("free").invoke(engine);}catch(Exception ignored){}
-        busy=false;
+        synchronized(this){
+          busy=false;
+          if(!closed)eviction=worker.schedule(this::freeEngine,30,TimeUnit.SECONDS);
+        }
         if(id==epoch.get()){if(success)done.run();else error.run();}
       }
     });return true;
@@ -105,5 +151,6 @@ final class AtlasNeuralVoice {
     }finally{synchronized(this){if(track==local)track=null;}local.release();}
   }
   synchronized void stop(){epoch.incrementAndGet();AudioTrack local=track;if(local!=null)try{local.pause();}catch(IllegalStateException ignored){}}
-  void close(){stop();worker.shutdown();}
+  synchronized void release(){stop();if(eviction!=null){eviction.cancel(false);eviction=null;}if(!closed)worker.execute(this::freeEngine);}
+  synchronized void close(){if(closed)return;release();closed=true;worker.shutdown();}
 }

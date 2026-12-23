@@ -4,15 +4,29 @@ apply plugin: 'kotlin-android'
 def financeOnly = System.getenv("ATLAS_FINANCE_ONLY") == "1"
 def neuralAar = System.getenv("ATLAS_NEURAL_TTS_AAR")
 def neuralAssets = System.getenv("ATLAS_NEURAL_TTS_ASSETS")
+if (!financeOnly && System.getenv("ATLAS_NEURAL_TTS_REQUIRED") == "1" && (!neuralAar || !neuralAssets)) throw new GradleException("The offline voice pack is required for this Atlas build.")
 if (!financeOnly && (neuralAar || neuralAssets)) {
+    // This pack links eSpeak NG; the personal APK must not be published by
+    // the existing public-repository release workflows without license review.
+    if (System.getenv("GITHUB_ACTIONS") == "true") {
+        def eventPath = System.getenv("GITHUB_EVENT_PATH")
+        if (!eventPath || new groovy.json.JsonSlurper().parse(file(eventPath)).repository?.private != true)
+            throw new GradleException("Neural voice APK must be built privately; public distribution requires license review.")
+    }
     if (!neuralAar || !neuralAssets || !file(neuralAar).isFile() || !file(neuralAssets + "/atlas-neural-voice/model.onnx").isFile())
         throw new GradleException("Supply both verified Sherpa AAR and matching Kokoro assets.")
     def voiceManifest = System.getenv("ATLAS_NEURAL_TTS_MANIFEST")
     if (!voiceManifest) throw new GradleException("Neural pack requires a reviewed digest manifest.")
     def pack = new groovy.json.JsonSlurper().parse(file(voiceManifest))
-    if (pack.model != "kokoro-en-v0_19" || file(pack.aar).canonicalFile != file(neuralAar).canonicalFile || file(pack.assets).canonicalFile != file(neuralAssets).canonicalFile)
+    if (pack.model != "kokoro-int8-en-v0_19" || pack.runtime != "1.13.8" || pack.sha256.aar != "b22c3fc1b6a45666d28892bb2f7694beeb77a8362d7ebd77c1a5431ec9435471" || file(pack.aar).canonicalFile != file(neuralAar).canonicalFile || file(pack.assets).canonicalFile != file(neuralAssets).canonicalFile)
         throw new GradleException("Neural model identity or asset location mismatch.")
-    ["aar","model.onnx","voices.bin","tokens.txt","lexicon.txt","LICENSE"].each { name ->
+    def lockedVoice = new groovy.json.JsonSlurper().parse(file("../../scripts/neural-voice-lock.json"))
+    if (pack.model != lockedVoice.model || pack.runtime != lockedVoice.runtime || pack.sha256 != lockedVoice.sha256)
+        throw new GradleException("Voice pack does not match the reviewed publisher-derived lock.")
+    def expectedVoiceAssets = lockedVoice.sha256.keySet().findAll { it != "aar" }.sort()
+    if (file(neuralAssets + "/atlas-neural-voice").list().toList().sort() != expectedVoiceAssets)
+        throw new GradleException("Unexpected or missing voice assets.")
+    lockedVoice.sha256.keySet().each { name ->
         def source = name == "aar" ? file(neuralAar) : file(neuralAssets + "/atlas-neural-voice/" + name)
         def digest = pack.sha256[name]
         if (!source.isFile() || !(digest instanceof String) || !(digest ==~ /[a-fA-F0-9]{64}/)) throw new GradleException("Missing reviewed neural artifact: " + name)

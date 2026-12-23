@@ -1,15 +1,37 @@
-# Optional zero-cost neural speech (experimental)
-Atlas now has in-process Sherpa/Kokoro playback wiring. It uses local model assets, no HTTP, no temporary audio file, no system Sherpa TTS service, no cloud fallback, no API token. The source of the upstream system TTS service currently logs synthesis text, so it is not appropriate for private Atlas content. Android's other installed offline voices remain selectable; the engine must advertise offline support and the user should audit their privacy separately.
+# Atlas offline neural voice — prepared, pre-APK
+The **personal Atlas main app** uses in-process Sherpa/Kokoro speech: English Kokoro INT8 v0.19 (11 speakers, Bella default), pinned Sherpa-ONNX 1.13.8 static-ONNX Android AAR. No paid TTS, system service, external request, temporary synthesis audio file or transcript logging. A short warm engine cache is evicted after 30 seconds idle and released on pause/destroy. The public phonemizer dictionary is unpacked into app-private no-backup storage with bounded, traversal-checked extraction and an atomic directory rename. Personal utterances stay in RAM during synthesis.
 
-## Release gate — NOT yet passed
-Acquire and inspect the official Sherpa-ONNX Android AAR and compatible English Kokoro pack using:
-- https://k2-fsa.github.io/sherpa/onnx/android/build-sherpa-onnx.html
-- https://k2-fsa.github.io/sherpa/onnx/tts/all/English/kokoro-en-v0_19.html
-- https://github.com/k2-fsa/sherpa-onnx/tree/master/android/SherpaOnnxAar
+## Recreate the exact reviewed pack (no APK build)
+From repository root:
 
-Use Kotlin API compatible with the v2 model/lexicon frontend (model.onnx, voices.bin, tokens.txt and matching lexicon.txt). Confirm upstream model and all voice/data licenses, preserve notices. Use the appropriate arm64 ABI and confirm x86_64 if still building it. Record the actual reviewed release version and independently verified SHA256 in a local manifest (not guessed). Check ONNX Runtime / native-library collision with existing Gallery ONNX, native linker compatibility and 16-KB page support.
+```bash
+python scripts/prepare-neural-voice-pack.py
+node scripts/verify-neural-voice-pack.mjs work/neural-voice/manifest.json
+python scripts/check-neural-voice-runtime.py work/neural-voice/manifest.json
+```
 
-Place the reviewed files under a local assets root's atlas-neural-voice/ directory (including LICENSE); AAR is separate. Manifest format: { "model": "kokoro-en-v0_19", "aar": "/absolute/path/to/aar", "assets": "/absolute/path/to/assets", "sha256": { "model": "kokoro-en-v0_19", "aar": "...", "model.onnx": "...", "voices.bin": "...", "tokens.txt": "...", "lexicon.txt": "...", "LICENSE": "..." } }. Verify with scripts/verify-neural-voice-pack.mjs, then set ATLAS_NEURAL_TTS_MANIFEST, ATLAS_NEURAL_TTS_AAR and ATLAS_NEURAL_TTS_ASSETS for an explicitly authorized native build. Do not commit model binaries or build artifacts. Normal app build omits the optional pack and continues to support Android installed offline voices. Do not advertise neural playback until actual smoke tests have completed. The official v0.19 speaker table is presented, with Bella as the automatic candidate when bundled; select the desired sweet/warm voice after auditioning actual speakers. The model name and digest manifest must match the reviewed pack.
+Python 3.12+ and curl are used; the runtime inspection needs Linux readelf. The acquisition script downloads only pinned official public assets and checks their GitHub publisher digests before extracting; use `--offline --cache <existing archives>` to prohibit new downloads. Existing output dirs are not overwritten. Both scripts and Gradle enforce the reviewed `scripts/neural-voice-lock.json`. The local pack is ~188 MiB including the multi-ABI AAR, not a prediction of final APK size. Binaries are deliberately ignored by Git, but reproducible from source and lock. The original full precision model was also downloaded for investigation; only INT8 is selected for packaging.
 
-## Device test
-On S25 FE: airplane-mode playback of synthetic English sentences, punctuation/rupee values, normal/warm/playful/calm/excited delivery, latency to first phrase, battery/memory, native crash tests, repeated cancellation and background/lock/audio-focus loss. Confirm no transcript in logcat or external network requests. Confirm no paid voice call, and continuous half-duplex does not transcribe its own output. If native runtime fails, show failure and let user explicitly select the Android offline voice. This is prosody/speed adjustment, not a guarantee of human-like acted emotion.
+The preparer emits environment values for future use: `ATLAS_NEURAL_TTS_MANIFEST`, `ATLAS_NEURAL_TTS_AAR`, `ATLAS_NEURAL_TTS_ASSETS`, `ATLAS_NEURAL_TTS_REQUIRED=1`. Configure them for a **separately authorized private build**. A normal build without this pack has the existing Android offline voice selector; no network fallback. Finance APK does not include the neural pack.
+
+### Release source and licensing
+- https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models
+- https://github.com/k2-fsa/sherpa-onnx/releases/tag/v1.13.8
+- https://github.com/k2-fsa/sherpa-onnx/blob/v1.13.8/cmake/espeak-ng-for-piper.cmake
+- https://github.com/csukuangfj/espeak-ng/tree/ed530aa113046142eb5115cf2fc9157854d0ffe1
+- https://huggingface.co/hexgrad/Kokoro-82M
+
+Model and Sherpa Apache notices and the pinned eSpeak GPLv3 license are included in the pack. The upstream 1.13.8 runtime statically links the eSpeak pronunciation frontend. The Atlas repository is public and its existing APK workflows publish releases. **Do not use a public-release workflow for this personal neural APK**; Gradle refuses it on public GitHub Actions. Public redistribution requires a separate licensing/compliance review of the compiled work and dependencies. No APK binaries were committed or released. Do not upload the model binaries to the public repository.
+
+### Why not the newest runtime?
+Sherpa 2.0 removed the old eSpeak data-dir text frontend and uses lexicon or external phoneme codepoints. Version 1.13.8 supports the actual downloaded Kokoro v0.19 model and its packed public eSpeak dictionary; there is no lexicon.txt in the publisher's v0.19 archive. The static-ONNX variant avoids colliding with the app's existing shared ONNX Runtime on arm64-v8a and x86_64. The pinned 1.13.8 AAR contains exactly the expected Sherpa JNI library for each shipped ABI and the Android ELF load segments are aligned at 16 KB; the 19 used Java signatures match the actual class files. APK ZIP alignment, device linker behavior, and other native dependencies still require their own native build checks.
+
+## Actual verification on desktop Linux
+Publisher archive, AAR, and Linux shared runtime SHA-256 values were checked against release metadata. Two real synthetic English utterances were generated in the pinned CPU runtime, two threads, no API:
+- Bella, warm speed .94: 4.045 s 24 kHz PCM; no clipped samples; host elapsed 17.436 s including init.
+- Bella, excited speed 1.08: 3.128 s 24 kHz PCM; no clipped samples; host elapsed 8.871 s including init.
+
+These are model output samples, not recordings from Android. The host was slower than real time; phone performance must be measured, not assumed. There is no guarantee of human-like acted emotions: adaptive delivery selects natural pacing, punctuation and voice character. Speech generation is English; other languages can use a user-selected installed offline Android voice. System TTS engine's privacy is outside Atlas control.
+
+## Device acceptance gates (after authorized private APK build)
+On S25 FE: airplane-mode playback, audition speaker choices, latency/thermal/battery/RAM, repeated interruption and immediate follow-up, lock/background/audio-focus release, memory eviction and continuous half-duplex; verify no transcript in logcat or network traffic. Test speech fails closed rather than silently sending to a paid provider. Retest with the real signed package and accurate device OS. No payment or account changes are needed for voice.
