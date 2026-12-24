@@ -31,3 +31,5 @@ html[data-finance-appearance] .finance-refined-shell .finance-cloud-page{--fc-li
 .finance-appearance[data-finance-theme=midnight] .finance-welcome,.finance-refined-shell[data-finance-theme=midnight] .finance-cloud-page:before{background:radial-gradient(ellipse at 100% 0%,#345b6980,transparent 55%),linear-gradient(170deg,#223b45,#101f25 65%)}
 
 .finance-appearance[data-finance-theme] .finance-welcome .fw-arrow{border:0}.finance-refined-shell .fc-status i{background:var(--theme-primary)}.finance-refined-shell .fc-status[data-state=error] i{background:#b84948}.finance-refined-shell .fc-status[data-state=offline] i{background:#bd9150}
+
+.finance-refined-shell .finance-cloud-page :is(h1,h2,h3){font-family:system-ui,sans-serif}

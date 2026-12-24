@@ -61,7 +61,7 @@ import {
 } from "@/lib/wakeword/atlasWakeWord";
 import styles from "./atlas.module.css";
 import AtlasAIUsage from "@/components/control-room/AtlasAIUsage";
-import {ArrowLeft, AudioLines, History, Plus, Settings, Mic, Send, Sparkles, Square, Volume2, Cloud, Mountain, Image, Music} from "lucide-react";
+import {ArrowLeft, AudioLines, History, Plus, Settings, Mic, Send, Sparkles, Square, Volume2, Cloud, Mountain, Image, Bookmark} from "lucide-react";
 import Link from "next/link";
 import {atlasQuickReply} from "@/lib/atlas-ai/quick-replies";
 type OrbState = "idle" | "listening" | "thinking" | "speaking" | "error";
@@ -421,6 +421,7 @@ function AtlasContent() {
     const loop=conversationVoice.current;
     if(loopToken!==undefined&&!loop.valid(loopToken))return;
     if ((!regenerate && !text) || !active) return;
+    if(!regenerate&&loopToken===undefined&&/^(?:show|list|read|view) (?:me )?my (?:saved )?(?:trips|destinations)[?.! ]*$/i.test(text)){await readMyTrips();setDraft("");return;}
     const sessionId = active;
     if (!regenerate) {
       setDraft("");
@@ -505,6 +506,23 @@ function AtlasContent() {
       if(loopToken!==undefined&&(!output||abort.signal.aborted)&&loop.valid(loopToken))stopContinuous();
       refresh();
     }
+  }
+  async function readMyTrips() {
+    if(!active||!unlocked.current||!gateway.current)return;
+    if(!granted.current.has("trips.read")){
+      if(!window.confirm("Allow Atlas to read your saved trips on this device during this assistant session? Nothing is sent online."))return;
+      granted.current.add("trips.read");setPermissionState(new Set(granted.current));
+    }
+    const session=active;
+    const result=await gateway.current.request(session,{kind:"trips.list"});
+    if(!unlocked.current)return;
+    if(!Array.isArray(result.result))throw Error("Trips could not be read.");
+    const rows=result.result as {title:string;destination:string;startDate:string;status:string}[];
+    const reply=rows.length?"Here are your locally saved trips (up to 25):\n"+rows.map(t=>"• "+t.title+(t.destination!==t.title?" — "+t.destination:"")+(t.startDate?" · "+t.startDate:"")).join("\n")+"\n\nOpen Trips to manage dates or add a memory.":"No trips saved yet. Save a destination whenever you find a place worth visiting.";
+    await store.current.append(session,{role:"user",text:"Show my saved trips"});
+    await store.current.append(session,{role:"assistant",text:reply,status:"complete",memoryIds:[]});
+    refresh();
+    if(readReplies&&voice.speech&&unlocked.current){playerRef.current.pause();await speakFree(reply.slice(0,1600)).catch(e=>setError(errorText(e)));}
   }
   async function sendPrivateCloud() {
     const text=draft.trim(), sessionId=active;
@@ -675,7 +693,7 @@ function AtlasContent() {
           {panel==="history"&&<section className={styles.card}><div className={styles.row}><h2>Conversations</h2><button disabled={busy} onClick={()=>void run(newSession)}><Plus size={17}/> New</button></div><input aria-label="Search conversations" placeholder="Find a conversation" value={sessionSearch} onChange={e=>setSessionSearch(e.target.value)}/><nav aria-label="Atlas conversations">{sessions.map(item=><button className={styles.session} aria-current={item.id===active?"page":undefined} disabled={busy} key={item.id} onClick={()=>switchSession(item.id,item.title)}>{item.title}<small>{item.count} messages</small></button>)}</nav>{active&&<div className={styles.row}><input aria-label="Conversation title" maxLength={120} value={title} onChange={e=>setTitle(e.target.value)}/><button disabled={busy} onClick={()=>void run(async()=>{await store.current.rename(active,title);refresh();})}>Rename</button><button disabled={busy} onClick={()=>setDeleteTarget({kind:"conversation",id:active})}>Delete</button></div>}</section>}
           {panel==="chat"&&<section className={styles.chat} aria-label="Atlas conversation">
             <div className={styles.messages} role="log" aria-live="polite">
-              {!messages.length&&!stream&&<div className={styles.empty}><div className={styles.heroOrb}><Sparkles size={38}/></div><h2>What’s on your mind?</h2><p>Plan a journey, remember an adventure, or find your way around Atlas.</p><div className={styles.suggestions}><Link href="/secret/vault/new"><Mountain size={22}/><span>Plan a trip<small>Save somewhere new</small></span></Link><Link href="/secret/vault/new?past=1"><Image size={22}/><span>Tell a trip story<small>Add a past adventure</small></span></Link><button onClick={()=>{setPanel("settings");setPublicGuide(true);}}><Cloud size={22}/><span>Destination guide<small>Explore a public place</small></span></button><Link href="/secret/music"><Music size={22}/><span>Your music<small>Open library</small></span></Link></div></div>}
+              {!messages.length&&!stream&&<div className={styles.empty}><div className={styles.heroOrb}><Sparkles size={38}/></div><h2>What’s on your mind?</h2><p>Plan a journey, remember an adventure, or find your way around Atlas.</p><div className={styles.suggestions}><Link href="/secret/vault/new"><Mountain size={22}/><span>Plan a trip<small>Save somewhere new</small></span></Link><Link href="/secret/vault/new?past=1"><Image size={22}/><span>Tell a trip story<small>Add a past adventure</small></span></Link><button onClick={()=>{setPanel("settings");setPublicGuide(true);}}><Cloud size={22}/><span>Destination guide<small>Explore a public place</small></span></button><button disabled={busy||!active} onClick={()=>void run(readMyTrips)}><Bookmark size={22}/><span>My saved trips<small>Read your local collection</small></span></button></div></div>}
               {(conversation?.messages.length??0)>limit&&<button onClick={()=>setLimit(n=>n+30)}>Load older messages</button>}
               {messages.map(m=><article className={styles.message} data-role={m.role} key={m.id}><small>{m.role==="assistant"?"Atlas":m.role==="user"?"You":"Local action"}{m.status==="interrupted"?" · interrupted":""}</small><p>{m.text}</p>{!!m.memoryIds?.length&&<details><summary>Memories used ({m.memoryIds.length})</summary>{m.memoryIds.map(id=><p key={id}>{data.memories.find(memory=>memory.id===id)?.text??"Memory deleted"}</p>)}</details>}{m.role==="assistant"&&<button className={styles.readButton} aria-label="Read reply aloud" disabled={!voice.speech||busy} onClick={()=>void run(()=>voiceAction(m.text))}><Volume2 size={16}/></button>}</article>)}
               {stream&&<article className={styles.message} data-role="assistant"><small>Atlas · replying</small><p>{stream}</p></article>}
