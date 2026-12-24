@@ -60,6 +60,10 @@ import {
   type VoiceSessionStateName,
 } from "@/lib/wakeword/atlasWakeWord";
 import styles from "./atlas.module.css";
+import AtlasAIUsage from "@/components/control-room/AtlasAIUsage";
+import {ArrowLeft, AudioLines, History, Plus, Settings, Mic, Send, Sparkles, Square, Volume2, Cloud, Mountain, Image, Music} from "lucide-react";
+import Link from "next/link";
+import {atlasQuickReply} from "@/lib/atlas-ai/quick-replies";
 type OrbState = "idle" | "listening" | "thinking" | "speaking" | "error";
 const permissionsList: Permission[] = [
   "music.read",
@@ -76,21 +80,7 @@ const permissionsList: Permission[] = [
 const errorText = (error: unknown) =>
   error instanceof Error ? error.message : "The local operation failed.";
 
-export default function AtlasPage() {
-  const router = useRouter();
-  function close() {
-    if (window.history.length > 1) router.back();
-    else router.replace("/secret");
-  }
-  return (
-    <>
-      <div className={styles.back}>
-        <button onClick={close}>Back to Atlas</button>
-      </div>
-      <AtlasContent />
-    </>
-  );
-}
+export default function AtlasPage() { return <AtlasContent />; }
 
 function AtlasContent() {
   const router = useRouter();
@@ -129,7 +119,9 @@ function AtlasContent() {
   const [title, setTitle] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [open, setOpen] = useState(true);
+  const [panel,setPanel]=useState<"chat"|"history"|"settings">("chat");
+  const [publicGuide,setPublicGuide]=useState(false);
+  const messageEnd=useRef<HTMLDivElement>(null);
   const [state, setState] = useState<OrbState>("idle");
   const [runtime, setRuntime] = useState<RuntimeStatus | null>(null);
   const [voice, setVoice] = useState({
@@ -219,10 +211,11 @@ function AtlasContent() {
         requireNativeTrust,
         () => unlocked.current && !isControlRestoreActive(),
       );
-      refresh();
       const first = store.current.sessions()[0];
-      setActive(first?.id ?? "");
-      setTitle(first?.title ?? "");
+      const id=first?.id??await store.current.create();
+      refresh();
+      setActive(id);
+      setTitle(first?.title ?? "New conversation");
       setState("idle");
       setError("");
     })();
@@ -412,6 +405,7 @@ function AtlasContent() {
     cancelProposal();
     setActive(id);
     setTitle(nextTitle);
+    setPanel("chat");
     setLimit(30);
     setStream("");
     setSelectedMemories(new Set());
@@ -420,6 +414,7 @@ function AtlasContent() {
     const id = await store.current.create();
     refresh();
     switchSession(id, "New conversation");
+    setPanel("chat");
   }
   async function send(regenerate = false, transcript?:string, loopToken?:number) {
     const text = (transcript??draft).trim();
@@ -433,11 +428,16 @@ function AtlasContent() {
       refresh();
     }
     if (!runtime?.available) {
-      stopContinuous();
-      setError(
-        runtime?.reason ??
-          "Local model unavailable. Your message was saved encrypted; no AI response was generated.",
-      );
+      const answer=atlasQuickReply(text);
+      if(unlocked.current) await store.current.append(sessionId,{role:"assistant",text:answer,status:"complete",memoryIds:[]});
+      refresh();
+      if(unlocked.current&&voice.speech&&(readReplies||loopToken!==undefined)){
+        playerRef.current.pause();
+        if(loopToken!==undefined){
+          const id=crypto.randomUUID();
+          if(loop.speak(loopToken,id)){armVoiceTimeout(loopToken,120000);setState("speaking");try{await speakFree(answer,id);}catch(e){stopContinuous();setError(errorText(e));}}
+        }else await speakFree(answer).catch(e=>setError(errorText(e)));
+      }
       return;
     }
     if(loopToken!==undefined&&!loop.valid(loopToken))return;
@@ -582,7 +582,7 @@ function AtlasContent() {
     void run(async()=>{try{await task();}catch(e){if(conversationVoice.current.valid(token))stop();throw e;}});
   };
   async function startContinuous(){
-    if(!active||!runtime?.available||!voice.recognition||!voice.speech)throw Error("An offline model, microphone and voice are required.");
+    if(!active||!voice.recognition||!voice.speech)throw Error("Enable offline microphone and voice support in Settings first.");
     await requireNativeTrust();
     if(!unlocked.current||document.hidden)return;
     const token=conversationVoice.current.start();setContinuous(true);
@@ -658,237 +658,40 @@ function AtlasContent() {
     data?.memories.filter((m) =>
       m.text.toLocaleLowerCase().includes(memorySearch.toLocaleLowerCase()),
     ) ?? [];
+  useEffect(()=>{if(panel==="chat")messageEnd.current?.scrollIntoView({block:"nearest"});},[messages.length,panel]);
+  useEffect(()=>{const back=(e:Event)=>{if(panel!=="chat"){e.preventDefault();setPanel("chat");}else if(continuous||state==="listening"||state==="speaking"||state==="thinking"){e.preventDefault();stop();}};window.addEventListener("atlas:back",back);return()=>window.removeEventListener("atlas:back",back);},[panel,continuous,state,stop]);
   return (
-    <main className={styles.shell}>
+    <main className={styles.shell} data-atlas-chat>
       <header className={styles.header}>
-        <div>
-          <h1>Atlas</h1>
-          <p>Local conversations. Your memory. Your permissions.</p>
-        </div>
-        {data && (
-          <button
-            onClick={() => {
-              lock();
-              router.push("/secret");
-            }}
-          >
-            Close assistant
-          </button>
-        )}
+        <button className={styles.iconButton} aria-label="Back to Trips" onClick={()=>{lock();router.push("/secret/vault");}}><ArrowLeft size={21}/></button>
+        <div className={styles.identity}><span><Sparkles size={21}/></span><div><h1>Atlas AI</h1><small>{runtime?.available?"On-device model":"Local tools · private AI optional"}</small></div></div>
+        <button className={styles.iconButton} aria-label="Conversation history" aria-pressed={panel==="history"} onClick={()=>setPanel(panel==="history"?"chat":"history")}><History size={20}/></button>
+        <button className={styles.iconButton} aria-label="Assistant settings" aria-pressed={panel==="settings"} onClick={()=>setPanel(panel==="settings"?"chat":"settings")}><Settings size={20}/></button>
       </header>
       {!data ? (
-        <section className={styles.card}>
-          <h2>Your assistant</h2>
-          <p>
-            Conversations are secured automatically on your Android device. No
-            Atlas password or phrase is needed.
-          </p>
-          {error && <p role="alert">{error}</p>}
-          {error ? (
-            <button disabled={busy} onClick={() => void run(unlock)}>
-              Open assistant
-            </button>
-          ) : (
-            <p role="status">Opening conversations…</p>
-          )}
-        </section>
+        <section className={styles.card}><h2>Opening Atlas</h2>{error?<><p role="alert">{error}</p><button disabled={busy} onClick={()=>void run(unlock)}>Try again</button></>:<p role="status">Loading your conversations…</p>}</section>
       ) : (
         <>
-          <ModelManager />
-          <label>
-            <input
-              type="checkbox"
-              checked={readReplies}
-              onChange={(e) => setReadReplies(e.target.checked)}
-            />{" "}
-            Read completed replies aloud offline
-          </label>
-          <p>
-            Recognized speech is inserted into the message field. Review it,
-            then press Send.
-          </p>
-          <div className={styles.workspace}>
-            <aside className={styles.card}>
-              <h2>Conversations</h2>
-              <input
-                aria-label="Search conversations"
-                placeholder="Search titles and messages"
-                value={sessionSearch}
-                onChange={(e) => setSessionSearch(e.target.value)}
-              />
-              <button disabled={busy} onClick={() => void run(newSession)}>
-                New conversation
-              </button>
-              <nav aria-label="Atlas conversations">
-                {sessions.map((s) => (
-                  <button
-                    className={styles.session}
-                    aria-current={s.id === active ? "page" : undefined}
-                    disabled={busy}
-                    key={s.id}
-                    onClick={() => switchSession(s.id, s.title)}
-                  >
-                    {s.title}
-                    <small>
-                      {new Date(s.updatedAt).toLocaleString()} · {s.count}{" "}
-                      messages
-                    </small>
-                  </button>
-                ))}
-              </nav>
-            </aside>
-            <section
-              className={styles.card}
-              hidden={!open}
-              aria-label="Atlas conversation panel"
-            >
-              <div className={styles.row}>
-                <input
-                  aria-label="Conversation title"
-                  maxLength={120}
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                />
-                <button
-                  disabled={busy || !active}
-                  onClick={() =>
-                    void run(async () => {
-                      await store.current.rename(active, title);
-                      refresh();
-                    })
-                  }
-                >
-                  Rename
-                </button>
-                <button
-                  disabled={busy || !active}
-                  onClick={() =>
-                    setDeleteTarget({ kind: "conversation", id: active })
-                  }
-                >
-                  Delete
-                </button>
-              </div>
-              <div className={styles.messages} role="log" aria-live="polite">
-                {(conversation?.messages.length ?? 0) > limit && (
-                  <button onClick={() => setLimit((n) => n + 30)}>
-                    Load older messages
-                  </button>
-                )}
-                {!active && <p>Create a conversation to start.</p>}
-                {messages.map((m) => (
-                  <article className={styles.message} key={m.id}>
-                    <small>
-                      {m.role === "assistant"
-                        ? "Atlas"
-                        : m.role === "user"
-                          ? "You"
-                          : "Local action"}{" "}
-                      · {new Date(m.at).toLocaleString()}
-                      {m.status === "interrupted" ? " · interrupted" : ""}
-                    </small>
-                    <p>{m.text}</p>
-                    {!!m.memoryIds?.length && (
-                      <details>
-                        <summary>Memories used ({m.memoryIds.length})</summary>
-                        {m.memoryIds.map((id) => (
-                          <p key={id}>
-                            {data.memories.find((memory) => memory.id === id)
-                              ?.text ?? "Memory deleted from active retrieval"}
-                          </p>
-                        ))}
-                      </details>
-                    )}
-                    {m.role === "assistant" && (
-                      <button
-                        disabled={!voice.speech || busy}
-                        onClick={() => void run(() => voiceAction(m.text))}
-                      >
-                        Read aloud offline
-                      </button>
-                    )}
-                  </article>
-                ))}
-                {stream && (
-                  <article className={styles.message}>
-                    <small>Atlas · generating locally</small>
-                    <p>{stream}</p>
-                  </article>
-                )}
-              </div>
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void run(send);
-                }}
-              >
-                <textarea
-                  aria-label="Message to Atlas"
-                  maxLength={8000}
-                  disabled={continuous}
-                  placeholder="Message stays on this device"
-                  value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
-                />
-                <div className={styles.row}>
-                  <button disabled={busy || continuous || !active || !draft.trim()}>
-                    {runtime?.available ? "Send" : "Save message"}
-                  </button>
-                  {Capacitor.isNativePlatform()&&<button type="button" disabled={busy||continuous||!active||!draft.trim()||draft.trim().length>2000} onClick={()=>void run(sendPrivateCloud)}>Ask private cloud AI</button>}
-                  <button
-                    type="button"
-                    disabled={!voice.recognition || busy || continuous}
-                    aria-pressed={state === "listening"}
-                    onClick={() => void run(() => voiceAction())}
-                  >
-                    Push to talk
-                  </button>
-                  <button type="button" aria-pressed={continuous} disabled={!continuous&&(busy||!active||!runtime?.available||!voice.recognition||!voice.speech)} onClick={()=>continuous?stop():void run(startContinuous)}>
-                    {continuous?"End conversation":"Talk continuously"}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={
-                      busy || continuous ||
-                      !runtime?.available ||
-                      !conversation?.messages.some((m) => m.role === "user")
-                    }
-                    onClick={() => void run(() => send(true))}
-                  >
-                    Regenerate last response
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy || continuous || !runtime?.available || !active}
-                    onClick={() => void run(summarize)}
-                  >
-                    Summarize recent context
-                  </button>
-                  <button type="button" onClick={stop}>
-                    Stop voice / generation
-                  </button>
-                </div>
-              </form>
-              <p role="status">
-                {runtime?.available
-                  ? "Local model ready"
-                  : (runtime?.reason ?? "Checking local runtime…")}
-              </p>
-              <small>{voice.reason}</small>
-              <button
-                disabled={busy}
-                onClick={() =>
-                  void run(async () => {
-                    setRuntime(await runtimeStatus());
-                    if (Capacitor.isPluginAvailable("AtlasLocalAI"))
-                      setVoice(await AtlasNative.voiceStatus());
-                  })
-                }
-              >
-                Refresh device capabilities
-              </button>
-            </section>
-          </div>
+          {panel==="history"&&<section className={styles.card}><div className={styles.row}><h2>Conversations</h2><button disabled={busy} onClick={()=>void run(newSession)}><Plus size={17}/> New</button></div><input aria-label="Search conversations" placeholder="Find a conversation" value={sessionSearch} onChange={e=>setSessionSearch(e.target.value)}/><nav aria-label="Atlas conversations">{sessions.map(item=><button className={styles.session} aria-current={item.id===active?"page":undefined} disabled={busy} key={item.id} onClick={()=>switchSession(item.id,item.title)}>{item.title}<small>{item.count} messages</small></button>)}</nav>{active&&<div className={styles.row}><input aria-label="Conversation title" maxLength={120} value={title} onChange={e=>setTitle(e.target.value)}/><button disabled={busy} onClick={()=>void run(async()=>{await store.current.rename(active,title);refresh();})}>Rename</button><button disabled={busy} onClick={()=>setDeleteTarget({kind:"conversation",id:active})}>Delete</button></div>}</section>}
+          {panel==="chat"&&<section className={styles.chat} aria-label="Atlas conversation">
+            <div className={styles.messages} role="log" aria-live="polite">
+              {!messages.length&&!stream&&<div className={styles.empty}><div className={styles.heroOrb}><Sparkles size={38}/></div><h2>What’s on your mind?</h2><p>Plan a journey, remember an adventure, or find your way around Atlas.</p><div className={styles.suggestions}><Link href="/secret/vault/new"><Mountain size={22}/><span>Plan a trip<small>Save somewhere new</small></span></Link><Link href="/secret/vault/new?past=1"><Image size={22}/><span>Tell a trip story<small>Add a past adventure</small></span></Link><button onClick={()=>{setPanel("settings");setPublicGuide(true);}}><Cloud size={22}/><span>Destination guide<small>Explore a public place</small></span></button><Link href="/secret/music"><Music size={22}/><span>Your music<small>Open library</small></span></Link></div></div>}
+              {(conversation?.messages.length??0)>limit&&<button onClick={()=>setLimit(n=>n+30)}>Load older messages</button>}
+              {messages.map(m=><article className={styles.message} data-role={m.role} key={m.id}><small>{m.role==="assistant"?"Atlas":m.role==="user"?"You":"Local action"}{m.status==="interrupted"?" · interrupted":""}</small><p>{m.text}</p>{!!m.memoryIds?.length&&<details><summary>Memories used ({m.memoryIds.length})</summary>{m.memoryIds.map(id=><p key={id}>{data.memories.find(memory=>memory.id===id)?.text??"Memory deleted"}</p>)}</details>}{m.role==="assistant"&&<button className={styles.readButton} aria-label="Read reply aloud" disabled={!voice.speech||busy} onClick={()=>void run(()=>voiceAction(m.text))}><Volume2 size={16}/></button>}</article>)}
+              {stream&&<article className={styles.message} data-role="assistant"><small>Atlas · replying</small><p>{stream}</p></article>}
+              {busy&&!stream&&state==="thinking"&&<p role="status" className={styles.thinkingLabel}>Atlas is thinking…</p>}<div ref={messageEnd}/>
+            </div>
+            <div className={styles.composer}>
+              {error&&<p role="alert" className={styles.error}>{error}</p>}
+              <div className={styles.composerTools}><button className={styles.pill} disabled={busy||continuous} onClick={()=>void run(newSession)}><Plus size={16}/> New chat</button><button className={styles.pill} type="button" disabled={busy||continuous||!active||!draft.trim()||draft.trim().length>2000||!Capacitor.isNativePlatform()} onClick={()=>void run(sendPrivateCloud)}><Cloud size={16}/> Private AI</button><button className={styles.pill} aria-pressed={continuous} disabled={!continuous&&(busy||!active||!voice.recognition||!voice.speech)} onClick={()=>continuous?stop():void run(startContinuous)}><AudioLines size={16}/> {continuous?"End voice":"Live voice"}</button></div>
+              <form onSubmit={e=>{e.preventDefault();void run(send);}}><textarea aria-label="Message to Atlas" maxLength={8000} disabled={continuous} rows={2} placeholder="Ask Atlas…" value={draft} onChange={e=>setDraft(e.target.value)}/><div className={styles.composerButtons}><button type="button" className={styles.iconButton} aria-label="Speak to Atlas" disabled={!voice.recognition||busy||continuous} aria-pressed={state==="listening"} onClick={()=>void run(()=>voiceAction())}><Mic size={22}/></button>{busy||continuous||state==="listening"||state==="speaking"?<button type="button" className={styles.sendButton} aria-label="Stop" onClick={stop}><Square size={20}/></button>:<button className={styles.sendButton} aria-label="Send message" disabled={!active||!draft.trim()}><Send size={20}/></button>}</div></form>
+              <small className={styles.privacy}>{runtime?.available?"Replies stay on device":"Local tools work offline. Private AI sends only your approved message."}</small>
+            </div>
+          </section>}
+          {panel==="settings"&&<div className={styles.settings}>
+          <section className={styles.card}><h2>Voice &amp; response</h2><label><input type="checkbox" checked={readReplies} onChange={e=>setReadReplies(e.target.checked)}/> Read replies aloud</label><p>{voice.recognition&&voice.speech?"Offline microphone and voice ready.":"Set up offline voice on this device to talk naturally."}</p><button disabled={busy} onClick={()=>void run(async()=>{setRuntime(await runtimeStatus());if(Capacitor.isPluginAvailable("AtlasLocalAI"))setVoice(await AtlasNative.voiceStatus());})}>Refresh device capabilities</button><button disabled={busy||continuous||!runtime?.available||!conversation?.messages.some(m=>m.role==="user")} onClick={()=>void run(()=>send(true))}>Regenerate last response</button><button disabled={busy||continuous||!runtime?.available||!active} onClick={()=>void run(summarize)}>Summarize recent context</button></section>
+          <details className={styles.card} open={publicGuide} onToggle={e=>setPublicGuide(e.currentTarget.open)}><summary>Online destination guides &amp; usage</summary><AtlasAIUsage/></details>
+          <details className={styles.card}><summary>Optional on-device language model</summary><ModelManager/></details>
           <details className={styles.card}>
             <summary>Memory · explicitly saved facts and preferences</summary>
             <p>
@@ -1563,6 +1366,7 @@ function AtlasContent() {
               </p>
             )}
           </details>
+          </div>}
           {deleteTarget && (
             <section className={styles.card} role="alert">
               <p>
@@ -1582,7 +1386,7 @@ function AtlasContent() {
                       });
                     } else {
                       await store.current.deleteConversation(deleteTarget.id);
-                      if (active === deleteTarget.id) switchSession("", "");
+                      if (active === deleteTarget.id) {const id=await store.current.create();switchSession(id,"New conversation");}
                     }
                     setDeleteTarget(null);
                     refresh();
@@ -1596,20 +1400,7 @@ function AtlasContent() {
           )}
         </>
       )}
-      {error && (
-        <p role="alert" className={styles.error}>
-          {error}
-        </p>
-      )}
-      <button
-        className={`${styles.orb} ${styles[state]}`}
-        aria-label={`Atlas ${state}; ${open ? "collapse" : "expand"} conversation`}
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
-      >
-        <span aria-hidden="true">✦</span>
-        <small>{state === "listening" ? "Mic active" : state}</small>
-      </button>
+      {data&&error&&panel!=="chat"&&<p role="alert" className={styles.error}>{error}</p>}
     </main>
   );
 }

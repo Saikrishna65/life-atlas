@@ -1,0 +1,21 @@
+name: Validate Atlas redesign
+on:
+  push:
+    branches: ['review/atlas-redesign-20261224']
+permissions:
+  contents: read
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npx prisma generate
+      - run: npx tsc --noEmit
+      - run: node --import tsx --test tests/**/*.test.ts tests/*.test.ts
+      - run: node --test tests/mobile/*.test.mjs

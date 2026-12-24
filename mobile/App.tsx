@@ -160,7 +160,7 @@ const routes = [
   {
     pattern: new RegExp("^/secret/?$"),
     params: [],
-    Page: lazyPage(() => import("../src/app/secret/page")),
+    Page: lazyPage(() => import("../src/app/secret/vault/page")),
   },
   {
     pattern: new RegExp("^/secret/music/playlists/([^/]+)/?$"),
@@ -346,6 +346,7 @@ function App() {
   );
 }
 export function mountApp() {
+  if (location.pathname === "/secret" || location.pathname === "/secret/") history.replaceState(history.state, "", "/secret/vault" + location.search);
   installRouteScroll();
   // Start the intended screen and its layout together, including direct launch.
   void prefetchRoute(location.pathname);

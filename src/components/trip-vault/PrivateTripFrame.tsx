@@ -10,7 +10,7 @@ export default function PrivateTripFrame({
   children: ReactNode;
 }) {
   const path = usePathname();
-  return path.startsWith("/secret/vault") ? (
+  return (path === "/secret" || path === "/secret/" || path.startsWith("/secret/vault")) ? (
     <TripVaultFrame>{children}</TripVaultFrame>
   ) : (
     children

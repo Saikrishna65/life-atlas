@@ -77,7 +77,7 @@ export default function FinanceWelcome({ onComplete }: { onComplete: () => void 
         <span className="fw-arrow fw-slide-arrow" style={{left:`calc(8px + (100% - 64px) * ${slide/100})`}} aria-hidden="true"><ArrowRight size={24}/></span>
       </div>
       <button type="button" className="fw-accessible-signin" disabled={starting||!online} onClick={()=>void start()}>Sign in instead</button>
-      {pending&&<div className="fw-status" role="status"><RefreshCw size={16}/> Finish signing in in your browser, then return here.</div>}
+      {pending&&<div className="fw-status" role="status"><RefreshCw size={16}/> Complete Google sign-in to continue.</div>}
       {!online&&<p className="fw-status" role="status">You're offline. Connect to the internet to sign in. After setup, Finance works offline.</p>}
       {error&&<p className="fw-error" role="alert">{error}</p>}
       <div className="fw-privacy"><ShieldCheck size={15}/><span>Private, offline-first. No recovery code needed.</span></div>

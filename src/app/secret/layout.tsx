@@ -1,3 +1,4 @@
+import "./account/account-atlas.css";
 import AppUpdates from "@/components/updates/AppUpdates";
 import PrivateTripFrame from "@/components/trip-vault/PrivateTripFrame";
 import AtlasLauncher from "@/components/secret/AtlasLauncher";

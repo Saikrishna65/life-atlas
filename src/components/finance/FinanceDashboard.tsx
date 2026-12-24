@@ -43,8 +43,6 @@ import {
   Cloud,
   BellRing,
   LayoutDashboard,
-  Eye,
-  EyeOff,
   MessageSquare,
 } from "lucide-react";
 import {
@@ -109,18 +107,26 @@ export default function FinanceDashboardPage() {
     try { localStorage.setItem(THEME_STORAGE_KEY, theme); } catch { /* Theme still works when storage is unavailable. */ }
     return () => { delete document.documentElement.dataset.financeTheme; };
   }, [theme]);
-  const [hideBalances,setHideBalances]=useState(()=>{try{return localStorage.getItem("atlas-finance-hide-balances")==="true";}catch{return false;}});
   const [haptics,setHaptics]=useState(()=>{try{return localStorage.getItem("atlas-finance-haptic-taps")==="true";}catch{return false;}});
-  const toggleBalances=()=>{const next=!hideBalances;setHideBalances(next);try{localStorage.setItem("atlas-finance-hide-balances",String(next));}catch{}};
   const setHapticTaps=(value:boolean)=>{setHaptics(value);try{localStorage.setItem("atlas-finance-haptic-taps",String(value));}catch{}};
   const tapFeedback=()=>{if(haptics&&process.env.NEXT_PUBLIC_FINANCE_ONLY==="true"&&!window.matchMedia("(prefers-reduced-motion: reduce)").matches){try{navigator.vibrate?.(10);}catch{}}};
-  const balanceText=(value:number,currency="INR")=>hideBalances?"••••":formatPaise(value,{currency});
+  const balanceText=(value:number,currency="INR")=>formatPaise(value,{currency});
   const realPendingCount = usePendingFinanceCount();
   const searchLocation=useSyncExternalStore(financeLocation,()=>window.location.search,()=>"");
   const routeOptions=new URLSearchParams(searchLocation);
   const requestedTab=routeOptions.get("section")?.toUpperCase();
   const [chosenTab,setActiveTab]=useState<DashboardTab|null>(null);
   const activeTab:DashboardTab=chosenTab || (["OVERVIEW","TRANSACTIONS","BUDGETS","GOALS","ACCOUNTS"].includes(requestedTab||"")?requestedTab as DashboardTab:"OVERVIEW");
+  useEffect(()=>{
+    const back=(event:Event)=>{
+      const opened=document.querySelector<HTMLDetailsElement>(".header-appearance[open]");
+      if(opened){opened.open=false;event.preventDefault();return;}
+      if(document.querySelector("[aria-modal=true], .finance-workspace-overlay, .message-inbox"))return;
+      if(activeTab!=="OVERVIEW"){event.preventDefault();setActiveTab("OVERVIEW");window.scrollTo(0,0);}
+    };
+    window.addEventListener("atlas:back",back);
+    return()=>window.removeEventListener("atlas:back",back);
+  },[activeTab]);
   const [periodPreset, setPeriodPreset] = useState<PeriodPreset>("THIS_WEEK");
   const [isLoading, setIsLoading] = useState(true);
   const [loadError,setLoadError] = useState("");
@@ -566,7 +572,7 @@ export default function FinanceDashboardPage() {
         <main className={`af-canvas glass-view-${activeTab.toLowerCase()}`} key={activeTab}>
           {activeTab === "OVERVIEW" && <>
             <section className="glass-balance" aria-label="Account balances">
-              <div className="finance-balance-label"><span>INR net worth · Assets minus debt</span><button className="finance-balance-hide" aria-label={hideBalances?"Show account balances":"Hide account balances"} aria-pressed={hideBalances} onClick={toggleBalances}>{hideBalances?<EyeOff size={18}/>:<Eye size={18}/>}</button></div><div className="glass-balance-number">{hideBalances?<span aria-label="Balance hidden">••••</span>:hasLoaded?<AnimatedMoney value={netWorthPaise}/>:<span>—</span>}</div>
+              <div className="finance-balance-label"><span>INR net worth · Assets minus debt</span></div><div className="glass-balance-number">{hasLoaded?<AnimatedMoney value={netWorthPaise}/>:<span>—</span>}</div>
               <p><span>Assets <b>{balanceText(totalAssetsPaise)}</b></span><i/><span>{totalLiabilitiesPaise<0?"Card credit":"Liabilities"} <b>{balanceText(Math.abs(totalLiabilitiesPaise))}</b></span></p>
               <div className="glass-actions"><button disabled={accounts.filter(a=>a.status==="active").length<2} onClick={()=>setIsTransferModalOpen(true)}><ArrowUpRight size={16}/>Transfer</button><button className="glass-add" aria-label="Add transaction" onClick={accounts.length ? newEntry : newAccount}><Plus size={20}/><span>Expense</span></button><button disabled={!accounts.some(a=>a.status==="active")} onClick={()=>{setEntryDirection("inflow");setEditingTransaction(null);setIsTransactionModalOpen(true);}}><ArrowDownRight size={16}/>Income</button><button onClick={()=>setIsImportModalOpen(true)}><ArrowDownRight size={16}/>Import</button></div>
             </section>
@@ -580,7 +586,7 @@ export default function FinanceDashboardPage() {
                 <section className="glass-wallet-preview"><div className="af-section-heading"><h3>Your wallet</h3><button className="af-text-button" onClick={()=>setActiveTab("ACCOUNTS")}>Open wallet <ChevronRight size={15}/></button></div>{accountView()}</section>
                 <section className="glass-recent"><div className="af-section-heading"><h3>Recent transactions</h3><button className="af-text-button" onClick={()=>setActiveTab("TRANSACTIONS")}>See all</button></div>{activityView(transactions.slice(0,5))}</section>
               </div>
-              <div className="glass-insights-column"><PeriodInsightCard transactions={categoryHistory} categories={categories} hidden={hideBalances} onAsk={()=>setIsMoneyQuestionsOpen(true)}/><div className="glass-period"><span>Insights</span></div><CashFlowChart period={periodPreset} onPeriodChange={value=>setPeriodPreset(value as PeriodPreset)} startDate={periodPreset === "ALL_TIME" && timelinePoints.length ? timelinePoints[0].dateKey : startDate} endDate={endDate} periodLabel={periodLabel} timeline={timelinePoints} totalIncomePaise={periodIncomePaise} totalExpensesPaise={periodExpensePaise}/><CategorySpendingChart transactions={categoryHistory} categories={categories} onViewCategory={(id,start,end,label)=>{setTxnCategoryFilter(id);setTxnAccountFilter("ALL");setTxnStatusFilter("posted");setTxnDirectionFilter("ALL");setTxnSearchQuery("");setCategoryDrilldown({start,end,label});setActiveTab("TRANSACTIONS");window.scrollTo({top:0});}}/></div>
+              <div className="glass-insights-column"><PeriodInsightCard transactions={categoryHistory} categories={categories} onAsk={()=>setIsMoneyQuestionsOpen(true)}/><div className="glass-period"><span>Insights</span></div><CashFlowChart period={periodPreset} onPeriodChange={value=>setPeriodPreset(value as PeriodPreset)} startDate={periodPreset === "ALL_TIME" && timelinePoints.length ? timelinePoints[0].dateKey : startDate} endDate={endDate} periodLabel={periodLabel} timeline={timelinePoints} totalIncomePaise={periodIncomePaise} totalExpensesPaise={periodExpensePaise}/><CategorySpendingChart transactions={categoryHistory} categories={categories} onViewCategory={(id,start,end,label)=>{setTxnCategoryFilter(id);setTxnAccountFilter("ALL");setTxnStatusFilter("posted");setTxnDirectionFilter("ALL");setTxnSearchQuery("");setCategoryDrilldown({start,end,label});setActiveTab("TRANSACTIONS");window.scrollTo({top:0});}}/></div>
             </div>
           </>}
           {activeTab !== "OVERVIEW" && <header className="glass-section-title"><p>YOUR FINANCIAL SPACE</p><h2>{activeTab==="ACCOUNTS" ? "Wallet" : activeTab==="TRANSACTIONS" ? "Transactions" : activeTab==="BUDGETS" ? "Spending plan" : "Savings Pockets"}</h2><span>{activeTab === "TRANSACTIONS" && categoryDrilldown ? categoryDrilldown.label : periodLabel}</span></header>}
@@ -804,9 +810,8 @@ export default function FinanceDashboardPage() {
               )}
             </section>
           )}
-          {activeTab === "ACCOUNTS" && <section className="af-section"><div className="af-section-heading"><h3>One place for every balance</h3><button className="finance-balance-hide" aria-label={hideBalances?"Show account balances":"Hide account balances"} aria-pressed={hideBalances} onClick={toggleBalances}>{hideBalances?<EyeOff size={18}/>:<Eye size={18}/>}</button><button className="af-primary" onClick={newAccount}><Plus size={17} />Add account</button></div>{accounts.length ? accountView(true) : <div className="af-empty af-empty-large"><Wallet size={36} /><h3>Let’s bring your money together.</h3><p>Add an account to start tracking balances and payments.</p><button className="af-primary" onClick={newAccount}>Add account</button></div>}</section>}
-          {activeTab === "OVERVIEW" && <section className="af-section"><div className="af-section-heading"><div><h3>Monthly review</h3><p>Spending changes, regular bills and payments worth checking.</p></div><Link className="af-primary" href="/secret/finance/review">Review my month <ChevronRight size={17}/></Link></div></section>}
-          {activeTab === "OVERVIEW" && <section className="af-section"><div className="af-section-heading"><div><h3>Shared expenses</h3><p>Split a bill, keep clear balances and record repayments.</p></div><Link className="af-primary" href="/secret/finance/shared">Open groups <ChevronRight size={17}/></Link></div></section>}
+          {activeTab === "ACCOUNTS" && <section className="af-section"><div className="af-section-heading"><h3>One place for every balance</h3><button className="af-primary" onClick={newAccount}><Plus size={17} />Add account</button></div>{accounts.length ? accountView(true) : <div className="af-empty af-empty-large"><Wallet size={36} /><h3>Let’s bring your money together.</h3><p>Add an account to start tracking balances and payments.</p><button className="af-primary" onClick={newAccount}>Add account</button></div>}</section>}
+          {activeTab === "OVERVIEW" && <section className="af-quick-tools" aria-label="Financial tools"><h3>Make more of your money</h3><div className="af-quick-grid"><Link href="/secret/finance/review" className="af-quick-card"><span className="af-quick-art"><History size={27}/><i/><i/><i/></span><div><strong>Monthly review</strong><small>Spending trends &amp; regular bills</small></div><ChevronRight size={18}/></Link><Link href="/secret/finance/shared" className="af-quick-card"><span className="af-quick-art"><ArrowRightLeft size={27}/><i/><i/></span><div><strong>Shared expenses</strong><small>Split bills &amp; track repayments</small></div><ChevronRight size={18}/></Link></div></section>}
           <TripFinancePanel uow={uow} transactionService={transactionService} accounts={accounts} categories={categories} onChange={refreshAll} showCards={activeTab==="OVERVIEW"}/>
           <details className="af-utility-section"><summary>More ways to manage your money <Plus size={17}/></summary><div className="af-section-heading"><h3>Make Finance work for you</h3><span className="af-eyebrow">YOUR TOOLKIT</span></div><div className="af-utility-grid">{[
             {label:"Bank messages",description:kotakTrackingActive ? "Capture is on · review your inbox" : "Capture, categorise, approve",icon:BellRing,action:()=>setIsKotakModalOpen(true),count:pendingFinanceCount},

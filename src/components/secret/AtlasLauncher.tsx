@@ -302,7 +302,7 @@ export default function AtlasLauncher() {
           style={{ bottom: bottomOffset }}
         >
           <span aria-hidden="true">✦</span>
-          <small>{orb.label}</small>
+          {isSessionActive&&<small>{orb.label}</small>}
         </Link>
       )}
     </>,

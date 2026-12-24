@@ -1,0 +1,33 @@
+
+.finance-appearance,.finance-refined-shell{background:var(--theme-page,#f4fafb);color:var(--theme-ink,#14313a)}
+.finance-appearance .finance-welcome{--fw-ink:var(--theme-ink);--fw-muted:var(--theme-subtle);--fw-lime:var(--theme-primary);background:radial-gradient(ellipse at 0 0,color-mix(in srgb,var(--theme-primary) 30%,transparent),transparent 58%),linear-gradient(160deg,var(--theme-tint),var(--theme-page) 65%);color-scheme:light}
+.finance-appearance :is(.fw-brand,.fw-logo,.fw-privacy,.fw-privacy svg){color:var(--theme-ink)}
+.finance-appearance .fw-logo{background:var(--theme-tint);border-color:color-mix(in srgb,var(--theme-primary) 35%,transparent)}
+.finance-appearance .fw-card-main{background:linear-gradient(135deg,var(--theme-chart),var(--theme-card),var(--theme-deep));border-color:#ffffff70;color:white}
+.finance-appearance .fw-card-back,.finance-appearance .fw-mini-card{background:linear-gradient(145deg,var(--theme-primary),var(--theme-deep));color:white;border-color:#fff5}
+.finance-appearance .fw-card-chip,.finance-appearance .fw-card-back .fw-card-chip{background:linear-gradient(145deg,#d5e1e4,#8ba0a7);border-color:#dbe9ed}
+.finance-appearance .fw-art:after{background:none}.finance-appearance .fw-orbit{border-color:color-mix(in srgb,var(--theme-primary) 15%,transparent)}
+.finance-appearance .fw-slide{background:var(--theme-page);border-color:color-mix(in srgb,var(--theme-primary) 25%,transparent);box-shadow:0 8px 28px #142b3510}
+.finance-appearance .fw-arrow{background:var(--theme-primary);color:white;border:0;box-shadow:none}
+.finance-appearance .fw-status{color:var(--theme-ink);background:var(--theme-tint);border-color:transparent}
+.finance-appearance[data-finance-theme=midnight] .finance-welcome{color-scheme:dark}.finance-appearance[data-finance-theme=midnight] .fw-arrow{color:#102b34}
+.finance-refined-shell:has(.finance-cloud-page){background:var(--theme-page)!important}
+.finance-refined-shell .finance-cloud-page{--fc-bg:var(--theme-page);--fc-card:color-mix(in srgb,var(--theme-page) 70%,white);--fc-raised:var(--theme-tint);--fc-line:color-mix(in srgb,var(--theme-primary) 22%,transparent);--fc-ink:var(--theme-ink);--fc-muted:var(--theme-subtle);--fc-lime:var(--theme-primary);--fc-on-lime:white;color-scheme:light}
+.finance-refined-shell .finance-cloud-page:before{background:radial-gradient(ellipse at 90% 0,color-mix(in srgb,var(--theme-primary) 18%,transparent),transparent 60%),var(--theme-page)}
+.finance-refined-shell .fc-vault{background:linear-gradient(145deg,var(--theme-tint),var(--fc-card));border-color:var(--fc-line);box-shadow:0 12px 30px #16313a0b}
+.finance-refined-shell :is(.fc-avatar,.fc-vault-icon,.fc-setting-icon){background:var(--theme-tint);color:var(--theme-primary);border-color:var(--fc-line);box-shadow:none}
+.finance-refined-shell .fc-vault-icon>svg:last-child{background:var(--theme-tint);color:var(--theme-primary)}
+.finance-refined-shell :is(.fc-status,.fc-secondary,.fc-back,.fc-header-icon){background:var(--fc-card);color:var(--fc-ink);border-color:var(--fc-line)}
+.finance-refined-shell :is(.fc-vault-title p,.fc-vault-meta span,.fc-vault-empty,.fc-setting small,.fc-account-actions button,.fc-continue){color:var(--fc-muted)}
+.finance-refined-shell :is(.fc-vault-meta,.fc-vault-meta>div+div,.fc-vault-empty,.fc-setting){border-color:var(--fc-line)}
+.finance-refined-shell .fc-primary{background:var(--theme-primary);color:var(--fc-on-lime);border-color:transparent;box-shadow:none}
+.finance-refined-shell .fc-action:disabled{background:var(--theme-tint);color:var(--theme-subtle);border-color:var(--fc-line)}
+.finance-refined-shell .fc-switch:checked{background:var(--theme-primary);border-color:var(--theme-primary)}
+.finance-refined-shell[data-finance-theme=midnight] .finance-cloud-page{--fc-card:#1d3038;--fc-on-lime:#102b34;color-scheme:dark}
+
+html[data-finance-appearance] .finance-refined-shell .finance-cloud-page{--fc-lime:var(--theme-primary)}.finance-refined-shell .fc-continue{color:var(--fc-on-lime)}
+
+.finance-appearance .finance-welcome,.finance-refined-shell .finance-cloud-page:before{background:radial-gradient(ellipse at 90% 0,var(--theme-tint),transparent 60%),linear-gradient(175deg,var(--theme-mist) 0,var(--theme-haze) 30%,var(--theme-page) 65%)}
+.finance-appearance[data-finance-theme=midnight] .finance-welcome,.finance-refined-shell[data-finance-theme=midnight] .finance-cloud-page:before{background:radial-gradient(ellipse at 100% 0%,#345b6980,transparent 55%),linear-gradient(170deg,#223b45,#101f25 65%)}
+
+.finance-appearance[data-finance-theme] .finance-welcome .fw-arrow{border:0}.finance-refined-shell .fc-status i{background:var(--theme-primary)}.finance-refined-shell .fc-status[data-state=error] i{background:#b84948}.finance-refined-shell .fc-status[data-state=offline] i{background:#bd9150}

@@ -32,7 +32,7 @@ export default function MobileAppBridge() {
       const path = window.location.pathname;
       if (path === "/secret/atlas" && window.history.length <= 1) {
         window.location.replace("/secret");
-      } else if (path === "/" || path === "/secret") {
+      } else if (path === "/" || path === "/secret" || path === "/secret/vault") {
         try {
           // Explicitly lock vault before exiting process
           const win = window as unknown as { __revokeLifeAtlasSecretAccess?: () => void; __lockVault?: () => void };
@@ -41,6 +41,8 @@ export default function MobileAppBridge() {
           window.sessionStorage.clear();
         } catch {}
         CapApp.exitApp();
+      } else if(window.history.length<=1){
+        window.location.replace("/secret/vault");
       } else {
         window.history.back();
       }
@@ -73,7 +75,7 @@ export default function MobileAppBridge() {
       // Horizontal rightward swipe from edge
       if (deltaX > 55 && deltaY < deltaX * 0.75) {
         const path = window.location.pathname;
-        if (path !== "/" && path !== "/secret") {
+        if (path !== "/" && path !== "/secret" && path !== "/secret/vault") {
           if (!window.dispatchEvent(new Event("atlas:back", { cancelable: true }))) return;
           window.history.back();
         }

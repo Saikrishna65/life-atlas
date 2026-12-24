@@ -306,7 +306,7 @@ function ConfigurationForm({
 }
 export default function CloudStorage() {
   const native = nativeR2Available();
-  const [section, setSection] = useState<Section>("Connections"),
+  const [section, setSection] = useState<Section>("Library"),
     [summary, setSummary] = useState<StorageSummary | null>(null),
     [transfers, setTransfers] = useState<Transfer[]>([]);
   const [busy, setBusy] = useState(""),
@@ -529,20 +529,20 @@ export default function CloudStorage() {
       </section>
     );
   return (
-    <section className="r2-shell" aria-label="Cloudflare R2 storage">
+    <section className="r2-shell" aria-label="Cloud storage">
       <header className="r2-intro">
         <div>
-          <p className="r2-eyebrow">CONTROL ROOM / CLOUDFLARE R2</p>
+          <span className="r2-hero-icon"><Cloud size={32}/></span>
           <h2>
-            Originals, <em>without compromise.</em>
+            Your media vault.
           </h2>
           <p>
-            Direct from Android to your buckets. Local first. Private by design.
+            Manage your trip photo uploads, private originals and transfers.
           </p>
         </div>
         <span className="r2-native">
           <ShieldCheck size={16} />
-          Native signing · Original bytes
+          Original quality
         </span>
       </header>
       <div className="r2-bucket-strip">
@@ -565,7 +565,7 @@ export default function CloudStorage() {
             <span className={`r2-bucket-dot ${bucket}`} />
             <div>
               <strong>
-                {summary?.[bucket].bucket ?? `life-atlas-${bucket}`}
+                {bucket === "public" ? "Published media" : "Private originals"}
               </strong>
               <small>
                 {summary?.[bucket].configured
@@ -625,10 +625,9 @@ export default function CloudStorage() {
         {section === "Connections" && (
           <>
             <div className="r2-section-heading">
-              <h3>Two buckets. Two boundaries.</h3>
+              <h3>Storage connections</h3>
               <p>
-                Saved keys never leave the native storage layer. New credentials
-                take effect without rebuilding the app.
+                Manage the connections for your public and private media.
               </p>
             </div>
             <div className="r2-connections">
